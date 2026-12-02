@@ -1,0 +1,121 @@
+# ============================================================
+# ismad - InfoScale Monitor And Alarm Daemon
+# ============================================================
+# Hot reload: edit this file (or send SIGHUP to the daemon).
+# A config that fails validation is rejected; the previous valid
+# snapshot stays active. No restart needed.
+
+general:
+  # Full detection cycle interval. Every 30s by default (legacy cron was 1m).
+  interval: 30s
+  # Hostname reported to NMS. Empty = short form of os.Hostname().
+  hostname: ""
+  # Lock file, runtime state. Spool defaults to <base_dir>/spool.
+  base_dir: /var/lib/ismad
+
+nms:
+  url: https://nms.harman.global.mgmt:1443/api/reportHAStatus
+  timeout: 5s
+  tls:
+    # Legacy script used curl -k. Set false and provide ca_file for strict TLS.
+    insecure_skip_verify: true
+    ca_file: ""
+    cert_file: ""
+    key_file: ""
+
+push:
+  enabled: true
+  retry:
+    max_attempts: 3
+    initial_backoff: 500ms
+    max_backoff: 10s
+    # Symmetric jitter: actual = base * (1 +/- jitter), clamped to >= 0.
+    jitter: 0.2
+  spool:
+    # false: only the latest state is retried in memory; restart loses it.
+    # true:  failed reports are persisted and replayed after restart.
+    enabled: false
+    dir: /var/lib/ismad/spool
+    # Only spool files older than this are removed.
+    retention: 7d
+    # Hard cap on total spool bytes; oldest files are dropped first.
+    max_bytes: 100MB
+    # Replay speed (reports/sec). 0 = unlimited.
+    replay_rate: 50
+
+collect:
+  command_timeout: 5s
+  worker_pool: 4
+  queue_size: 64
+  # Absolute paths. sudoers whitelist MUST match these exactly.
+  # Generate the snippet with: ismad sudoers --user <user>
+  commands:
+    sudo: /usr/bin/sudo
+    hasys: /opt/VRTS/bin/hasys
+    hagrp: /opt/VRTS/bin/hagrp
+    hastatus: /opt/VRTS/bin/hastatus
+    vxdg: /usr/sbin/vxdg
+    vxdisk: /usr/sbin/vxdisk
+    vradmin: /usr/sbin/vradmin
+    vxprint: /usr/sbin/vxprint
+    systemctl: /usr/bin/systemctl
+  # systemd service checks (label = componentName sent to NMS).
+  services:
+    - unit: xprtld
+      label: xprtld
+    - unit: vras-vradmind
+      label: vradmind
+    - unit: vxrsyncd
+      label: vxrsyncd
+  # VCS service groups (hagrp -state).
+  service_groups:
+    - nms-sg
+    - rvg-sg
+    - vvrnetwork-sg
+  # VxVM volumes (vxprint -g <disk_group> -vtf -u h).
+  volumes:
+    - nmsvol
+    - logvol
+    - srl
+    - mrvol
+    - pmcmvol
+  disk:
+    disk_group: nmsdg
+    # Regexp matched against VERITAS disk device name.
+    pattern: virtio0_[0-9]+
+    # Skip disks whose owner prefix != local hostname.
+    skip_local_mismatch: true
+  vvr:
+    # Same semantics as the legacy script: 1GB = 1024*1024*1024 bytes.
+    log_threshold: 1GB
+    srl_percent_threshold: 1
+  # hastatus -sum sections to report. N = remote cluster state (legacy default).
+  # Other available sections: A (system), B (group), M (heartbeat),
+  # O (remote system), P (remote group).
+  ha_sections:
+    - N
+
+log:
+  level: info              # debug | info | warn | error
+  format: console          # console | json
+  file:
+    path: /var/log/ismad/ismad.log
+    max_size_mb: 10
+    max_backups: 5
+    max_age_days: 30
+    compress: false
+
+service:
+  # Default runtime user; override per host with `ismad install --user <user>`.
+  user: ismad
+  group: ""
+  binary_path: /usr/local/bin/ismad
+  config_path: /etc/ismad/ismad.yaml
+  work_dir: /var/lib/ismad
+  log_dir: /var/log/ismad
+  unit_name: ismad.service
+
+watchdog:
+  # Requires systemd NotifyAccess=main (already in the generated unit).
+  enabled: false
+  interval: 20s
