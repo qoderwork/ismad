@@ -54,9 +54,12 @@ type TLS struct {
 }
 
 type Push struct {
-	Enabled bool  `yaml:"enabled"`
-	Retry   Retry `yaml:"retry"`
-	Spool   Spool `yaml:"spool"`
+	Enabled bool `yaml:"enabled"`
+	// LogPayload logs every payload sent to NMS (INFO level). Matches the
+	// legacy shell script's "Sending payload" / "Send success" lines.
+	LogPayload bool  `yaml:"log_payload"`
+	Retry      Retry `yaml:"retry"`
+	Spool      Spool `yaml:"spool"`
 }
 
 type Retry struct {
@@ -163,7 +166,8 @@ func Default() *Config {
 			TLS:     TLS{InsecureSkipVerify: true},
 		},
 		Push: Push{
-			Enabled: true,
+			Enabled:    true,
+			LogPayload: true,
 			Retry: Retry{
 				MaxAttempts:    3,
 				InitialBackoff: DurationOf(500 * time.Millisecond),

@@ -1,0 +1,23 @@
+# Build artifacts
+/build/
+*.exe
+*.exe~
+/ismad
+/ismad-linux-amd64
+
+# Go test / coverage
+*.test
+*.out
+coverage.*
+
+# Editor / OS
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Local deployment scripts (may contain credentials)
+scripts/*.py

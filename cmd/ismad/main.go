@@ -76,10 +76,16 @@ Usage:
 Install options:
   --user USER        Run daemon as USER (default: ismad)
   --group GROUP      Run daemon with GROUP (default: user's primary group)
-  --source-dir DIR   Directory containing the ismad binary
+  --source-dir DIR   Source directory of the ismad binary (optional;
+                     defaults to the running executable's directory)
   --no-start         Do not start the service after install
   --no-enable        Do not enable the service at boot
   --create-user      Create the service user if missing (default: error)
+
+Notes:
+  --config is the SOURCE config file; install copies it to service.config_path
+  (default /etc/ismad/ismad.yaml). Do NOT pre-copy it to /etc/ismad/ yourself:
+  an existing target is kept as-is and a .new template is written instead.
 `)
 }
 

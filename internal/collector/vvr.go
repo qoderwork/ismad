@@ -77,8 +77,12 @@ func (c *vvr) judge(env *Env, output string) string {
 	behindKB := 0
 	srlPercent := 0
 	srlDetails := ""
+	dataStatus := ""
 
 	for _, line := range strings.Split(output, "\n") {
+		if m := reDataStatus.FindStringSubmatch(line); len(m) > 1 {
+			dataStatus = strings.TrimSpace(m[1])
+		}
 		if !strings.Contains(strings.ToLower(line), "logging to:") {
 			continue
 		}
@@ -91,34 +95,53 @@ func (c *vvr) judge(env *Env, output string) string {
 		if m := rePercent.FindStringSubmatch(line); len(m) > 1 {
 			srlPercent, _ = strconv.Atoi(m[1])
 		}
-		break
 	}
 
 	thrKB := int64(env.Cfg.Collect.VVR.LogThreshold)
 	thrPct := env.Cfg.Collect.VVR.SRLPercentThreshold
 	behind := int64(behindKB) > thrKB
 	pctHigh := srlPercent > thrPct
-	if !behind && !pctHigh {
-		return "consistent, up-to-date"
+
+	var status string
+	switch {
+	case !behind && !pctHigh:
+		status = "consistent, up-to-date"
+	case srlDetails != "":
+		status = fmt.Sprintf("consistent, behind (SRL: %s)", srlDetails)
+	default:
+		var reasons []string
+		if behind {
+			reasons = append(reasons, fmt.Sprintf("KB threshold exceeded (%dKB > %dKB)", behindKB, thrKB))
+		}
+		if pctHigh {
+			reasons = append(reasons, fmt.Sprintf("Percentage threshold exceeded (%d%% > %d%%)", srlPercent, thrPct))
+		}
+		status = fmt.Sprintf("consistent, behind [%s]", strings.Join(reasons, "; "))
 	}
-	if srlDetails != "" {
-		return fmt.Sprintf("consistent, behind (SRL: %s)", srlDetails)
-	}
-	var reasons []string
+
+	// Log the judgement basis: VVR is the only collector that makes a local
+	// decision, so the raw numbers and thresholds are essential for triage.
+	cmpKB, cmpPct := "≤", "≤"
 	if behind {
-		reasons = append(reasons, fmt.Sprintf("KB threshold exceeded (%dKB > %dKB)", behindKB, thrKB))
+		cmpKB = ">"
 	}
 	if pctHigh {
-		reasons = append(reasons, fmt.Sprintf("Percentage threshold exceeded (%d%% > %d%%)", srlPercent, thrPct))
+		cmpPct = ">"
 	}
-	return fmt.Sprintf("consistent, behind [%s]", strings.Join(reasons, "; "))
-
+	env.Log.Info("VVR replication status",
+		zap.String("basis", fmt.Sprintf("Logging behind %dKB (%s %dKB threshold) and SRL usage %d%% (%s %d%% threshold)",
+			behindKB, cmpKB, thrKB, srlPercent, cmpPct, thrPct)),
+		zap.String("data_status", dataStatus),
+		zap.String("result", status),
+	)
+	return status
 }
 
 var (
-	reSRL     = regexp.MustCompile(`(?i)SRL\s*\(([^)]*)\)`)
-	reBehind  = regexp.MustCompile(`(?i)([0-9]+)\s+Kbytes\s+behind`)
-	rePercent = regexp.MustCompile(`([0-9]+)\s*%\s+full`)
+	reSRL        = regexp.MustCompile(`(?i)SRL\s*\(([^)]*)\)`)
+	reBehind     = regexp.MustCompile(`(?i)([0-9]+)\s+Kbytes\s+behind`)
+	rePercent    = regexp.MustCompile(`([0-9]+)\s*%\s+full`)
+	reDataStatus = regexp.MustCompile(`(?i)Data status:\s*(.+)$`)
 )
 
 func report(env *Env, component, status string) []Report {

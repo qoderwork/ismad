@@ -147,6 +147,11 @@ func (d *Daemon) cycle(ctx context.Context, host string, pusher *push.Pusher) {
 	start := time.Now()
 	log := d.log.L()
 
+	// Fixed markers make it easy to slice one cycle's logs out of a long run
+	// (grep between start/end), mirroring the legacy script's delimiters.
+	log.Info("========== Infoscale status report start ==========")
+	defer log.Info("========== Infoscale status report end ==========")
+
 	reports := collectAll(ctx, cfg, host, d.log)
 
 	// Bound push concurrency with the same worker_pool setting. Unbounded

@@ -31,31 +31,61 @@ make linux          # 产出 build/ismad-linux-amd64（静态，CGO_ENABLED=0）
 make test           # go test -race
 ```
 
-## 安装（RHEL）
+## 安装（RHEL，实测流程）
+
+**前置**：staging 目录只需两个文件——`ismad` 二进制 + 改好的 `ismad.yaml`（URL / user 按环境填）。
+**不需要**手工建目录或拷文件，`ismad install` 全部代劳。
 
 ```bash
-# 1）拷贝二进制与配置
-sudo install -d /etc/ismad
-sudo cp ismad-linux-amd64 /usr/local/bin/ismad
-sudo cp configs/ismad.yaml /etc/ismad/ismad.yaml
+cd /path/to/staging        # 例如 /tmp/ismad-stage，里面是 ismad + ismad.yaml
 
-# 2）生成 sudoers 片段并安装（按你的环境检查命令路径！）
+# 1）sudoers —— 唯一需要人工确认的步骤（程序不写 sudoers）
+#     先用 ismad sudoers 打印片段，逐条核对命令路径是否与本机一致
 ismad sudoers --user nms > /tmp/ismad-sudoers
 sudo visudo -cf /tmp/ismad-sudoers && sudo install -m 440 /tmp/ismad-sudoers /etc/sudoers.d/ismad
 
-# 3）校验环境（以服务用户身份）
-sudo -u nms ismad check --config /etc/ismad/ismad.yaml
+# 2）一把梭安装：二进制 + 配置 + 目录 + unit + daemon-reload + enable + start
+sudo ./ismad install --config ./ismad.yaml --user nms
 
-# 4）安装 systemd 服务（默认用户 ismad；你的环境用 nms）
-sudo ismad install --config /etc/ismad/ismad.yaml --user nms --source-dir /usr/local/bin
-
-# 卸载：默认保留配置/日志/spool；--purge 才删
-sudo ismad uninstall
+# 3）验证
+sudo systemctl status ismad
+sudo -u nms ./ismad check --config /etc/ismad/ismad.yaml
 ```
 
-`install` 做：root 校验 → 用户存在性校验 → 拷贝二进制 → 配置不覆盖（已存在不动）→ 建运行目录 →
-写 unit（已存在则备份 `.bak.<ts>`）→ 写 `/etc/ismad/installed.json` → `daemon-reload` → `enable`/`start`。
-任一步失败自动回滚已写文件和 systemctl 状态。
+要点：
+
+- `--config` 是**源文件**（staging 里的 yaml），不是安装目标。install 会把它拷到
+  `service.config_path`（默认 `/etc/ismad/ismad.yaml`）后再让 unit 指向目标路径。
+  **切勿先手工 cp 到 `/etc/ismad/`**——目标已存在时 install 会保留旧文件、只写 `.new`，
+  你改的配置就不会生效。
+- `--source-dir` 可省略：不传时二进制源取 `os.Executable()`，即当前执行的 staging 二进制。
+  只有在想从别处取二进制时才显式指定。
+- 若 sudo 找不到 `ismad`（`secure_path` 不含 `/usr/local/bin`），用绝对路径或 `./ismad`。
+
+`install` 完整动作：root 校验 → 用户存在性校验 → 拷贝二进制（源=目标时跳过）→
+安装配置（目标已存在则保留并写 `.new`）→ 建运行目录 → 写 unit（已存在备份 `.bak.<ts>`）→
+写 `/etc/ismad/installed.json` → `daemon-reload` → `enable` → `start`。任一步失败自动回滚。
+
+### 卸载与升级
+
+```bash
+sudo ismad uninstall            # 停服务、删 unit/state；保留配置/日志/spool
+sudo ismad uninstall --purge    # 连配置/日志/spool 一起删
+```
+
+升级二进制**不能**直接 `cp` 覆盖正在运行的文件（RHEL 报 `Text file busy`）。两种方式：
+
+```bash
+# A. 停 → 换 → 起
+sudo systemctl stop ismad
+sudo cp new-ismad /usr/local/bin/ismad && sudo chmod 755 /usr/local/bin/ismad
+sudo systemctl start ismad
+
+# B. 从新 staging 目录重跑 install（--source-dir 指向新版）
+sudo /path/to/new/ismad install --config /path/to/new/ismad.yaml --user nms --source-dir /path/to/new
+```
+
+改配置**不需要**重装或重启——直接编辑 `/etc/ismad/ismad.yaml` 即触发热重载。
 
 ## 日常运维
 
@@ -64,8 +94,41 @@ sudo systemctl status ismad
 sudo tail -f /var/log/ismad/ismad.log        # 同时进 journald
 sudo ismad once --config /etc/ismad/ismad.yaml --json   # 跑一轮，不推送，排查用
 sudo ismad validate-config --config /etc/ismad/ismad.yaml
-sudo systemctl reload ismad                  # SIGHUP 触发热重载
+sudo systemctl kill -s HUP ismad             # 主动触发热重载（unit 无 ExecReload，不能用 systemctl reload）
 ```
+
+热重载**不需要任何主动命令**：保存配置文件后 fsnotify 自动检测（150ms 防抖）并重载。
+上面的 SIGHUP 只是手动兜底手段。
+
+### 环境适配要点（实测踩坑）
+
+| 项 | 说明 |
+|---|---|
+| systemctl | **不走 sudo**。legacy 脚本用普通用户直接 `systemctl list-units/is-active`；生产 sudoers 通常只授权 Veritas 命令，`sudo -n systemctl` 会失败 |
+| sudoers 审计日志 | `sudo[pid]: nms : USER=root : COMMAND=...` 中 `nms` 是发起者、`USER=root` 是提权目标，属正常 |
+| 命令路径 | `vradmin printrvg` 输出是 `RvgName: xxx`（带冒号），解析必须兼容；`hasys`/`hagrp` 等是 symlink，sudoers 写 `/opt/VRTS/bin/*` 即可 |
+| NMS 地址 | 样例是 `nms.harman.global.mgmt`；实测环境是 `nms.harman.com`，部署前务必核对 |
+| cron 共存 | 若保留 legacy cron，会与 ismad 双重推送；需确认 NMS 侧可接受 |
+
+## 日志内容
+
+默认 `push.log_payload: true`，与旧 shell 脚本一致，每轮打印每条上报的 payload 和结果：
+
+```
+========== Infoscale status report start ==========
+VVR replication status {"basis":"Logging behind 44KB (≤ 1073741824KB threshold) and SRL usage 0% (≤ 1% threshold)","data_status":"consistent, behind","result":"consistent, up-to-date"}
+Sending payload: {"hostname":"nms1","componentName":"xprtld","status":"active"}
+Send success    {"basis":"http_code=200","component":"xprtld"}
+...
+cycle completed {"collected":19,"sent":19,"failed":0,"elapsed":0.69}
+========== Infoscale status report end ==========
+```
+
+只保留两类 shell 日志的语义——**轮次起止标记**（grep 之间即单轮）和**VVR 判定依据**
+（唯一本地判定项，阈值/原始值/Data status 排障必需）。采集过程行（如 `Service xprtld status`）
+不补：payload 里的 status 已经表达，重复无意义。
+
+日志量约为每轮 19×2+4 行；若嫌多可设 `push.log_payload: false`，只保留汇总、VVR 判定和失败记录。
 
 热重载覆盖范围（均已实测）：
 - `general.interval` —— 下一 tick 自动 `ticker.Reset()`

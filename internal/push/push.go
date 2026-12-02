@@ -139,8 +139,20 @@ func (p *Pusher) SendOnce(ctx context.Context, r collector.Report) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if cfg.Push.LogPayload {
+			attemptSuffix := ""
+			if attempt > 1 {
+				attemptSuffix = fmt.Sprintf(" (attempt %d/%d)", attempt, attempts)
+			}
+			p.log.Info("Sending payload: " + string(body) + attemptSuffix)
+		}
 		status, err := p.post(ctx, cli, url, body)
 		if err == nil && status >= 200 && status < 300 {
+			if cfg.Push.LogPayload {
+				p.log.Info("Send success",
+					zap.String("basis", fmt.Sprintf("http_code=%d", status)),
+					zap.String("component", r.ComponentName))
+			}
 			if attempt > 1 {
 				p.log.Info("push recovered", zap.String("component", r.ComponentName), zap.Int("attempt", attempt))
 			}
@@ -170,6 +182,12 @@ func (p *Pusher) SendOnce(ctx context.Context, r collector.Report) error {
 		zap.Int("attempts", attempts),
 		zap.String("basis", lastErr.Error()),
 		zap.String("url", url),
+		zap.String("payload", func() string {
+			if cfg.Push.LogPayload {
+				return string(body)
+			}
+			return "(disabled by push.log_payload)"
+		}()),
 	)
 	if p.spool != nil {
 		p.spool.Append(r)

@@ -25,6 +25,9 @@ nms:
 
 push:
   enabled: true
+  # Log every payload sent to NMS (INFO level), matching the legacy shell
+  # script's "Sending payload" / "Send success" lines. Default: true.
+  log_payload: true
   retry:
     max_attempts: 3
     initial_backoff: 500ms
