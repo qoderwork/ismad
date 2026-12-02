@@ -7,6 +7,7 @@ package xcmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -27,7 +28,7 @@ type Result struct {
 }
 
 // TimedOut reports whether the command was killed by the timeout.
-func (r Result) TimedOut() bool { return r.Err == context.DeadlineExceeded }
+func (r Result) TimedOut() bool { return errors.Is(r.Err, context.DeadlineExceeded) }
 
 // Runner builds and runs commands according to config. It is safe for
 // concurrent use; all state is local to Run.
@@ -104,14 +105,26 @@ func (r *Runner) exec(ctx context.Context, command string, argv, full []string) 
 		Duration: time.Since(start),
 	}
 	if err != nil {
-		if ee, ok := err.(*exec.ExitError); ok {
-			res.ExitCode = ee.ExitCode()
-		} else if c.Err() == context.DeadlineExceeded {
+		// Check the timeout FIRST: exec.CommandContext kills the child on
+		// deadline, so cmd.Run returns an *exec.ExitError ("signal: killed").
+		// Testing for ExitError first would silently classify a timeout as an
+		// ordinary command failure and lose TimedOut().
+		switch {
+		case c.Err() == context.DeadlineExceeded:
 			res.Err = context.DeadlineExceeded
 			res.ExitCode = -1
 			killProcessGroup(cmd)
-		} else {
+		case errors.Is(err, context.Canceled):
+			res.Err = context.Canceled
 			res.ExitCode = -1
+			killProcessGroup(cmd)
+		default:
+			var ee *exec.ExitError
+			if errors.As(err, &ee) {
+				res.ExitCode = ee.ExitCode()
+			} else {
+				res.ExitCode = -1
+			}
 		}
 	}
 	return res, nil // errors are in Result.Err; runner itself does not fail

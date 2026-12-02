@@ -27,12 +27,20 @@ type Report struct {
 	Detail        string `json:"detail,omitempty"`
 }
 
+// Runner is the subset of command execution collectors depend on. Declaring
+// it as an interface (rather than *xcmd.Runner) lets tests inject canned
+// command output and verify parsing without shelling out.
+type Runner interface {
+	Veritas(ctx context.Context, key string, args ...string) (xcmd.Result, error)
+	Systemctl(ctx context.Context, args ...string) (xcmd.Result, error)
+}
+
 // Env is the per-cycle environment handed to collectors. It carries the
 // immutable config snapshot so a reload mid-cycle cannot change behaviour.
 type Env struct {
 	Cfg      *config.Config
 	Hostname string
-	Runner   *xcmd.Runner
+	Runner   Runner
 	Log      *zap.Logger
 }
 

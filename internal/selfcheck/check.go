@@ -28,19 +28,19 @@ type item struct {
 func Run(ctx context.Context, cfg *config.Config, w io.Writer) bool {
 	items := []item{checkUser(), checkBinaryPaths(cfg), checkSudo(cfg, ctx), checkNetwork(ctx, cfg)}
 	allOK := true
-	fmt.Fprintf(w, "ismad self-check (run as daemon user: %s)\n", currentUser())
+	_, _ = fmt.Fprintf(w, "ismad self-check (run as daemon user: %s)\n", currentUser())
 	for _, it := range items {
 		mark := "OK  "
 		if !it.ok {
 			mark = "FAIL"
 			allOK = false
 		}
-		fmt.Fprintf(w, "  [%s] %-24s %s\n", mark, it.name, it.detail)
+		_, _ = fmt.Fprintf(w, "  [%s] %-24s %s\n", mark, it.name, it.detail)
 	}
 	if allOK {
-		fmt.Fprintln(w, "All checks passed.")
+		_, _ = fmt.Fprintln(w, "All checks passed.")
 	} else {
-		fmt.Fprintln(w, "Some checks failed. Fix the FAIL items before starting ismad.")
+		_, _ = fmt.Fprintln(w, "Some checks failed. Fix the FAIL items before starting ismad.")
 	}
 	return allOK
 }
@@ -131,6 +131,6 @@ func checkNetwork(ctx context.Context, cfg *config.Config) item {
 	if err != nil {
 		return item{name: "nms_reachable", ok: false, detail: "transport: " + err.Error()}
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return item{name: "nms_reachable", ok: true, detail: fmt.Sprintf("http_code=%d", resp.StatusCode)}
 }

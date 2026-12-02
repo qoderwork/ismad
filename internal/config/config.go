@@ -415,7 +415,7 @@ func (s *Store) Watch(ctx context.Context, onError func(error)) error {
 	if err != nil {
 		return fmt.Errorf("create fsnotify watcher: %w", err)
 	}
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 
 	dir := filepath.Dir(s.path)
 	if err := w.Add(dir); err != nil {

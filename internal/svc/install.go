@@ -46,7 +46,7 @@ type Options struct {
 // CheckRoot returns an error if not running as root.
 func CheckRoot() error {
 	if os.Geteuid() != 0 {
-		return errors.New("install/uninstall must run as root; use: sudo ismad install ...")
+		return errors.New("install/uninstall must run as root; use: sudo ismad install")
 	}
 	return nil
 }
@@ -118,7 +118,7 @@ func Install(cfg *config.Config, opt Options, stdout io.Writer) error {
 
 	// 1. binary (skip when source == destination)
 	if sameFile(srcBinary, cfg.Service.BinaryPath) {
-		fmt.Fprintf(stdout, "[INFO] Binary already installed at %s; skipping copy.\n", cfg.Service.BinaryPath)
+		_, _ = fmt.Fprintf(stdout, "[INFO] Binary already installed at %s; skipping copy.\n", cfg.Service.BinaryPath)
 	} else {
 		if err := copyFile(srcBinary, cfg.Service.BinaryPath, 0o755); err != nil {
 			rollback.failed = true
@@ -127,7 +127,7 @@ func Install(cfg *config.Config, opt Options, stdout io.Writer) error {
 		rollback.addRestore(cfg.Service.BinaryPath)
 	}
 	if err := os.Chmod(cfg.Service.BinaryPath, 0o755); err != nil {
-		fmt.Fprintf(stdout, "[WARN] chmod binary failed: %v\n", err)
+		_, _ = fmt.Fprintf(stdout, "[WARN] chmod binary failed: %v\n", err)
 	}
 
 	// 2. config. The systemd unit always points at cfg.Service.ConfigPath, so
@@ -139,7 +139,7 @@ func Install(cfg *config.Config, opt Options, stdout io.Writer) error {
 			rollback.failed = true
 			return fmt.Errorf("backup config: %w", err)
 		}
-		fmt.Fprintf(stdout, "[WARN] Config already installed at %s; kept as-is (template: %s)\n",
+		_, _ = fmt.Fprintf(stdout, "[WARN] Config already installed at %s; kept as-is (template: %s)\n",
 			cfg.Service.ConfigPath, newPath)
 	} else {
 		if err := os.MkdirAll(filepath.Dir(cfg.Service.ConfigPath), 0o755); err != nil {
@@ -154,7 +154,7 @@ func Install(cfg *config.Config, opt Options, stdout io.Writer) error {
 					rollback.failed = true
 					return fmt.Errorf("read source config: %w", err)
 				}
-				fmt.Fprintf(stdout, "[INFO] Installing config from %s -> %s\n", opt.ConfigPath, cfg.Service.ConfigPath)
+				_, _ = fmt.Fprintf(stdout, "[INFO] Installing config from %s -> %s\n", opt.ConfigPath, cfg.Service.ConfigPath)
 			}
 		}
 		if cfgData == nil {
@@ -172,7 +172,7 @@ func Install(cfg *config.Config, opt Options, stdout io.Writer) error {
 		rollback.addRemove(cfg.Service.ConfigPath)
 	}
 	if err := chownTo(cfg.Service.ConfigPath, cfg.Service.User, cfg.Service.Group, 0o640); err != nil {
-		fmt.Fprintf(stdout, "[WARN] chown config failed: %v\n", err)
+		_, _ = fmt.Fprintf(stdout, "[WARN] chown config failed: %v\n", err)
 	}
 
 	// 3. runtime dirs
@@ -185,7 +185,7 @@ func Install(cfg *config.Config, opt Options, stdout io.Writer) error {
 			return fmt.Errorf("create dir %s: %w", dir, err)
 		}
 		if err := chownTo(dir, state.User, state.Group, 0o750); err != nil {
-			fmt.Fprintf(stdout, "[WARN] chown %s failed: %v\n", dir, err)
+			_, _ = fmt.Fprintf(stdout, "[WARN] chown %s failed: %v\n", dir, err)
 		}
 	}
 
@@ -198,7 +198,7 @@ func Install(cfg *config.Config, opt Options, stdout io.Writer) error {
 		}
 		rollback.addRestore(unitPath)
 		rollback.addRemove(backup)
-		fmt.Fprintf(stdout, "[INFO] Existing unit backed up: %s\n", backup)
+		_, _ = fmt.Fprintf(stdout, "[INFO] Existing unit backed up: %s\n", backup)
 	} else {
 		rollback.addRemove(unitPath)
 	}
@@ -237,11 +237,11 @@ func Install(cfg *config.Config, opt Options, stdout io.Writer) error {
 		}
 	}
 
-	fmt.Fprintln(stdout, "[INFO] Install completed.")
-	fmt.Fprintf(stdout, "[INFO] Binary: %s\n[INFO] Config: %s\n[INFO] Unit:   %s\n",
+	_, _ = fmt.Fprintln(stdout, "[INFO] Install completed.")
+	_, _ = fmt.Fprintf(stdout, "[INFO] Binary: %s\n[INFO] Config: %s\n[INFO] Unit:   %s\n",
 		state.BinaryPath, state.ConfigPath, unitPath)
-	fmt.Fprintf(stdout, "[INFO] Run as: %s\n", state.User)
-	fmt.Fprintf(stdout, "[INFO] Next:   sudo -u %s ismad check   (verify sudo permissions)\n", state.User)
+	_, _ = fmt.Fprintf(stdout, "[INFO] Run as: %s\n", state.User)
+	_, _ = fmt.Fprintf(stdout, "[INFO] Next:   sudo -u %s ismad check   (verify sudo permissions)\n", state.User)
 	return nil
 }
 
@@ -273,21 +273,21 @@ func Uninstall(opt Options, stdout io.Writer, purge bool) error {
 	if purge {
 		for _, p := range []string{state.BinaryPath, state.ConfigPath} {
 			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-				fmt.Fprintf(stdout, "[WARN] remove %s: %v\n", p, err)
+				_, _ = fmt.Fprintf(stdout, "[WARN] remove %s: %v\n", p, err)
 			}
 		}
 		for _, dir := range []string{state.LogDir, state.WorkDir} {
 			if dir != "" {
 				if err := os.RemoveAll(dir); err != nil {
-					fmt.Fprintf(stdout, "[WARN] remove dir %s: %v\n", dir, err)
+					_, _ = fmt.Fprintf(stdout, "[WARN] remove dir %s: %v\n", dir, err)
 				}
 			}
 		}
-		fmt.Fprintln(stdout, "[INFO] Purged config, logs and spool.")
+		_, _ = fmt.Fprintln(stdout, "[INFO] Purged config, logs and spool.")
 	} else {
-		fmt.Fprintln(stdout, "[INFO] Config, logs and spool kept. Use --purge to remove them.")
+		_, _ = fmt.Fprintln(stdout, "[INFO] Config, logs and spool kept. Use --purge to remove them.")
 	}
-	fmt.Fprintln(stdout, "[INFO] Uninstall completed.")
+	_, _ = fmt.Fprintln(stdout, "[INFO] Uninstall completed.")
 	return nil
 }
 
@@ -344,7 +344,7 @@ func copyFile(src, dst string, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
@@ -367,7 +367,7 @@ func runSystemctl(w io.Writer, args ...string) error {
 	cmd := exec.Command("systemctl", args...)
 	out, err := cmd.CombinedOutput()
 	if len(out) > 0 {
-		fmt.Fprintf(w, "[systemctl] %s\n", strings.TrimSpace(string(out)))
+		_, _ = fmt.Fprintf(w, "[systemctl] %s\n", strings.TrimSpace(string(out)))
 	}
 	if err != nil {
 		return fmt.Errorf("systemctl %s: %w", strings.Join(args, " "), err)
@@ -401,7 +401,7 @@ func (r *rollbackPlan) addRemove(path string) {
 }
 
 func (r *rollbackPlan) run(w io.Writer) {
-	fmt.Fprintln(w, "[ERROR] Install failed; rolling back...")
+	_, _ = fmt.Fprintln(w, "[ERROR] Install failed; rolling back...")
 	for i := len(r.actions) - 1; i >= 0; i-- {
 		r.actions[i]()
 	}

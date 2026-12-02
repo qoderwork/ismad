@@ -251,13 +251,19 @@ func collectAll(ctx context.Context, cfg *config.Config, host string, lg *logx.L
 
 func hostname(cfg *config.Config) string {
 	if cfg.General.Hostname != "" {
-		return cfg.General.Hostname
+		return shortName(cfg.General.Hostname)
 	}
 	h, err := os.Hostname()
 	if err != nil {
 		return "unknown"
 	}
-	// Legacy used `hostname -s` (short form).
+	return shortName(h)
+}
+
+// shortName mirrors `hostname -s`: everything before the first dot. Applied to
+// the configured override too, so both paths produce identical component keys
+// (NMS matches on hostname, so "nms1.example.com" vs "nms1" would split state).
+func shortName(h string) string {
 	for j := 0; j < len(h); j++ {
 		if h[j] == '.' {
 			return h[:j]

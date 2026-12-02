@@ -51,7 +51,10 @@ func New(store *config.Store, log *zap.Logger, sp *spool.Spool) (*Pusher, error)
 		store: store,
 		log:   log,
 		spool: sp,
-		rng:   rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(os.Getpid()))),
+		// Seed with rand.Uint64() (auto-seeded by the runtime) instead of
+		// converting time.Now().UnixNano(), which is a signed int64 and would
+		// trip gosec G115 on the uint64 conversion.
+		rng: rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())),
 	}
 	// Fail fast on a bad TLS config at startup.
 	cfg := store.Load()

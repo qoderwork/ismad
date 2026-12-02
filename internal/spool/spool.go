@@ -80,7 +80,7 @@ func (s *Spool) Append(r collector.Report) {
 		s.log.Error("spool open failed", zap.String("path", path), zap.Error(err))
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if _, err := f.Write(append(line, '\n')); err != nil {
 		s.log.Error("spool write failed", zap.String("path", path), zap.Error(err))
 		return

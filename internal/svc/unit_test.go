@@ -1,0 +1,120 @@
+package svc
+
+import (
+	"strings"
+	"testing"
+
+	"ismad/internal/config"
+)
+
+func TestRenderUnitHasCriticalFields(t *testing.T) {
+	cfg := config.Default()
+	cfg.Service.User = "nms"
+	cfg.Service.BinaryPath = "/usr/local/bin/ismad"
+	cfg.Service.ConfigPath = "/etc/ismad/ismad.yaml"
+
+	data, err := RenderUnit(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := string(data)
+
+	must := []string{
+		"User=nms",
+		"ExecStart=/usr/local/bin/ismad run --config /etc/ismad/ismad.yaml",
+		"Restart=always",
+		"WantedBy=multi-user.target",
+	}
+	for _, m := range must {
+		if !strings.Contains(unit, m) {
+			t.Errorf("unit missing %q", m)
+		}
+	}
+}
+
+// NoNewPrivileges breaks sudo: it disables the setuid transition sudo relies
+// on, which would kill every collector. This must never be emitted.
+func TestRenderUnitNeverSetsNoNewPrivileges(t *testing.T) {
+	cfg := config.Default()
+	data, err := RenderUnit(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "NoNewPrivileges=yes") {
+		t.Fatal("NoNewPrivileges=yes would break sudo -n; must not be set")
+	}
+}
+
+func TestRenderUnitWatchdog(t *testing.T) {
+	cfg := config.Default()
+	cfg.Watchdog.Enabled = true
+	cfg.Watchdog.Interval = config.DurationOf(20 * 1e9) // 20s
+	data, err := RenderUnit(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := string(data)
+	if !strings.Contains(unit, "WatchdogSec=") {
+		t.Fatal("watchdog enabled but WatchdogSec missing")
+	}
+	if !strings.Contains(unit, "NotifyAccess=main") {
+		t.Fatal("watchdog requires NotifyAccess=main")
+	}
+}
+
+func TestRenderUnitWithoutGroupOmitsGroupLine(t *testing.T) {
+	cfg := config.Default()
+	cfg.Service.Group = ""
+	data, _ := RenderUnit(cfg)
+	if strings.Contains(string(data), "Group=") {
+		t.Fatal("empty group must not emit a Group= line (systemd uses primary group)")
+	}
+}
+
+func TestRenderSudoersOnlyVeritasCommands(t *testing.T) {
+	cfg := config.Default()
+	var b strings.Builder
+	if err := RenderSudoers(cfg, "nms", &b); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+
+	if !strings.Contains(out, "nms ALL=(root) NOPASSWD:") {
+		t.Fatalf("missing sudoers header:\n%s", out)
+	}
+	for _, cmd := range []string{
+		"/opt/VRTS/bin/hasys",
+		"/opt/VRTS/bin/hagrp",
+		"/opt/VRTS/bin/hastatus",
+		"/usr/sbin/vxdg",
+		"/usr/sbin/vradmin",
+		"/usr/sbin/vxprint",
+		"/usr/sbin/vxdisk",
+	} {
+		if !strings.Contains(out, cmd) {
+			t.Errorf("sudoers missing %s", cmd)
+		}
+	}
+}
+
+func TestRenderSudoersEmptyUserFails(t *testing.T) {
+	cfg := config.Default()
+	cfg.Service.User = ""
+	var b strings.Builder
+	if err := RenderSudoers(cfg, "", &b); err == nil {
+		t.Fatal("expected error when no user can be resolved")
+	}
+}
+
+func TestRenderSudoersDeduplicatesPaths(t *testing.T) {
+	cfg := config.Default()
+	cfg.Collect.Commands.Hasys = "/opt/VRTS/bin/hasys"
+	cfg.Collect.Commands.Hagrp = "/opt/VRTS/bin/hasys" // duplicate
+	var b strings.Builder
+	if err := RenderSudoers(cfg, "nms", &b); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(b.String(), "/opt/VRTS/bin/hasys") != 1 {
+		t.Fatalf("duplicate command path not deduplicated:\n%s", b.String())
+	}
+}

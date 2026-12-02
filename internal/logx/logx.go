@@ -118,6 +118,16 @@ func (l *Logger) Sync() {
 	}
 }
 
+// Close flushes and releases the log file handle. Safe to call once at
+// shutdown; subsequent writes go nowhere because the writer is closed.
+func (l *Logger) Close() error {
+	l.Sync()
+	if l.file != nil {
+		return l.file.Close()
+	}
+	return nil
+}
+
 func parseLevel(s string) (zapcore.Level, error) {
 	switch s {
 	case "debug":
