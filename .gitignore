@@ -19,5 +19,12 @@ coverage.*
 .DS_Store
 Thumbs.db
 
-# Local deployment scripts (may contain credentials)
-scripts/*.py
+# Local deployment scripts (may contain credentials).
+# Named by prefix so checked-in tooling stays trackable.
+scripts/probe*.py
+scripts/deploy*.py
+scripts/dryrun*.py
+scripts/install_remote.py
+scripts/reinstall_remote.py
+scripts/check_reload.py
+scripts/verify*.py

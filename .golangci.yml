@@ -1,0 +1,64 @@
+version: "2"
+
+# Keep the linter deterministic: the version is pinned in the Makefile and CI,
+# and the enabled set is explicit so a new golangci-lint default cannot break a
+# previously green build.
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - gosec
+    - bodyclose
+    - errorlint
+    - copyloopvar
+    - durationcheck
+    - nilerr
+    - unconvert
+    - wastedassign
+
+  settings:
+    errcheck:
+      # stdout/stderr writes and deferred Close are handled explicitly with
+      # `_, _ =` / `_ =` in source; do not double-report them here.
+      check-type-assertions: true
+      check-blank: false
+    gosec:
+      excludes:
+        # InsecureSkipVerify is intentional and configurable (see nms.tls):
+        # the legacy script used `curl -k`.
+        - G402
+        # G204/G304/G703: this daemon's entire job is executing
+        # operator-configured absolute paths and copying files to fixed
+        # destinations. Inputs come from the root-owned config and the
+        # install-state file, not from untrusted network input. Flagging
+        # every exec.Command/os.Open here is noise, not a finding.
+        - G204
+        - G304
+        - G703
+        # G301/G302/G306: directories are 0750/0755 by design; the installed
+        # binary must be 0755 to be executable, the systemd unit 0644 (systemd
+        # requires world-readable), and data files are 0600/0640.
+        - G301
+        - G302
+        - G306
+        # G404: math/rand is used only for retry jitter, never for secrets.
+        - G404
+        # G702 is the taint-analysis variant of G204 (same rationale).
+        - G702
+
+  exclusions:
+    rules:
+      # Tests may use weak randomness or ignore errors on cleanup.
+      - path: _test\.go
+        linters:
+          - gosec
+          - errcheck
+          - bodyclose
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

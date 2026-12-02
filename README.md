@@ -1,5 +1,7 @@
 # ismad — InfoScale Monitor And Alarm Daemon
 
+[English](README.en.md) | 简体中文
+
 Go 重写版 InfoScale 状态采集上报程序，替代 `report_infoscale_status.sh`（cron + sudo + curl）。
 运行在 RHEL，以非 root 服务账号通过受限 sudo 调用 Veritas 只读命令，周期性把状态 POST 到 NMS。
 
@@ -24,12 +26,31 @@ Go 重写版 InfoScale 状态采集上报程序，替代 `report_infoscale_statu
 3. **VVR 是唯一本地判定项**：KB 阈值 + SRL% 双阈值，输出 `consistent, behind (SRL: ...)` 格式与旧脚本一致。
 4. **命令绝对路径**：sudoers 白名单必须与配置中 `collect.commands.*` 完全一致。
 
-## 构建
+## 构建与质量门禁
 
 ```bash
-make linux          # 产出 build/ismad-linux-amd64（静态，CGO_ENABLED=0）
-make test           # go test -race
+make ci             # 一键全过：fmt → vet → lint → test-race → cover-check → build
+make linux          # build/ismad-linux-amd64（静态，CGO_ENABLED=0）
+make linux-arm64    # build/ismad-linux-arm64
+make cover          # 覆盖率报告 + HTML 入口
+make help           # 列出所有目标
 ```
+
+各门禁说明：
+
+| 目标 | 内容 |
+|---|---|
+| `fmt` | `gofmt -l` 必须为空 |
+| `vet` | `go vet ./...` |
+| `lint` | golangci-lint **v2.15.0**（v2.12.x 在 Go 1.27 上 buildir panic） |
+| `docs` | 中英 README 结构对齐（标题层级、代码块、表格数）+ 相对链接有效性 |
+| `test-race` | `go test -race`，本机 Windows 需 `CGO_CFLAGS="-O2 -g" CGO_LDFLAGS="-lsynchronization"`（Makefile 已内置） |
+| `cover-check` | 总覆盖率不得低于 **40%**（`scripts/coverage-gate.sh`，当前 43.6%） |
+| `build` | 静态二进制 |
+
+CI 见 `.github/workflows/ci.yml`，四个 job：test（race）/ coverage（门禁）/ lint / build（amd64+arm64，含 `version` 冒烟）。
+
+`.golangci.yml` 显式固定启用的 linter 集合，避免新版本默认规则变动导致"昨天绿今天红"。gosec 的 G204/G304/G301/G302/G306/G404/G702 被定向排除——这个 daemon 的职责就是执行运维配置的绝对路径和拷贝文件，这类规则在此语境下是噪声而非发现，理由写在配置注释里。
 
 ## 安装（RHEL，实测流程）
 

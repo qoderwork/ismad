@@ -1,0 +1,214 @@
+# ismad — InfoScale Monitor And Alarm Daemon
+
+English | [简体中文](README.md)
+
+Go rewrite of the InfoScale status reporter, replacing `report_infoscale_status.sh`
+(cron + sudo + curl). Runs on RHEL as a non-root service account, invoking a
+restricted set of read-only VERITAS commands through sudo and POSTing status to
+NMS on a fixed interval.
+
+## Design decisions (agreed with the requester)
+
+| Item | Decision |
+|---|---|
+| Run identity | Non-root. Defaults to `ismad`; `install --user` overrides any user |
+| Privilege | Explicit `sudo ismad install/uninstall`; the program refuses when `geteuid()!=0` |
+| sudoers | Program **never writes** it; `ismad sudoers --user <u>` only prints a snippet for review |
+| Hot reload | fsnotify + SIGHUP, `atomic.Pointer` immutable snapshot, invalid config keeps the old snapshot |
+| History | `push.spool.enabled` defaults to false (latest only); when on, daily JSONL with retention/max_bytes/replay_rate |
+| Logging | zap + lumberjack behind `internal/logx`; level and rotation reload live |
+| Retry | Exponential backoff with **symmetric** jitter `base*(1±jitter)`, clamped to [0, max] |
+| Concurrency | Fixed worker pool; each collector recovers independently, one panic cannot sink the rest |
+| Crash safety | Single-instance flock, timeout kills the process group, serial ticker prevents overlap, graceful SIGTERM, optional systemd watchdog |
+
+## Compatibility contract (do not change casually)
+
+1. **Payload fields**: `{"hostname","componentName","status","detail"}` — byte-for-byte compatible with the old script (camelCase).
+2. **Status values pass through verbatim**: `active`/`failed`/`not_found`/`RUNNING`/`consistent, up-to-date` are never normalized; NMS alert rules depend on them.
+3. **VVR is the only local decision**: KB threshold plus SRL% threshold, emitting `consistent, behind (SRL: ...)` exactly as the old script did.
+4. **Absolute command paths**: the sudoers whitelist must match `collect.commands.*` in the config exactly.
+
+## Build and quality gates
+
+```bash
+make ci             # one shot: fmt → vet → lint → test-race → cover-check → build
+make linux          # build/ismad-linux-amd64 (static, CGO_ENABLED=0)
+make linux-arm64    # build/ismad-linux-arm64
+make cover          # coverage report + HTML entry point
+make help           # list all targets
+```
+
+Gate details:
+
+| Target | Content |
+|---|---|
+| `fmt` | `gofmt -l` must be empty |
+| `vet` | `go vet ./...` |
+| `lint` | golangci-lint **v2.15.0** (v2.12.x panics on Go 1.27 buildir) |
+| `docs` | zh/en README structure parity (heading levels, code blocks, tables) plus relative-link validity |
+| `test-race` | `go test -race`; on Windows dev boxes requires `CGO_CFLAGS="-O2 -g" CGO_LDFLAGS="-lsynchronization"` (baked into the Makefile) |
+| `cover-check` | Total coverage must stay at or above **40%** (`scripts/coverage-gate.sh`, currently 43.6%) |
+| `build` | Static binary |
+
+CI lives in `.github/workflows/ci.yml` with four jobs: test (race) / coverage (gate) / lint / build (amd64+arm64 with a `version` smoke test).
+
+`.golangci.yml` pins the enabled linter set explicitly so a new release's
+default rules cannot turn yesterday's green build red. Seven gosec rules
+(G204/G304/G301/G302/G306/G404/G702) are excluded by design: this daemon's
+whole job is executing operator-configured absolute paths and copying files to
+fixed destinations, so those findings are noise rather than signal. The
+rationale is recorded in the config comments.
+
+## Install (RHEL, verified flow)
+
+**Prerequisite**: the staging directory needs only two files — the `ismad`
+binary and an edited `ismad.yaml` (URL / user adjusted per environment).
+**No** manual directory creation or file copying: `ismad install` does it all.
+
+```bash
+cd /path/to/staging        # e.g. /tmp/ismad-stage containing ismad + ismad.yaml
+
+# 1) sudoers — the only step needing human review (the program never writes it)
+#     Print the snippet with ismad sudoers and check every path against this host
+ismad sudoers --user nms > /tmp/ismad-sudoers
+sudo visudo -cf /tmp/ismad-sudoers && sudo install -m 440 /tmp/ismad-sudoers /etc/sudoers.d/ismad
+
+# 2) One-shot install: binary + config + dirs + unit + daemon-reload + enable + start
+sudo ./ismad install --config ./ismad.yaml --user nms
+
+# 3) Verify
+sudo systemctl status ismad
+sudo -u nms ./ismad check --config /etc/ismad/ismad.yaml
+```
+
+Notes:
+
+- `--config` is the **source** file (the yaml in staging), not the install
+  target. install copies it to `service.config_path` (default
+  `/etc/ismad/ismad.yaml`) and then points the unit at the target path.
+  **Never `cp` it to `/etc/ismad/` yourself** — when the target already exists
+  install keeps the old file and only writes `.new`, so your edits would be
+  silently ignored.
+- `--source-dir` may be omitted: without it the binary source is
+  `os.Executable()`, i.e. the staging binary you are running. Specify it only
+  when the binary comes from somewhere else.
+- If sudo cannot find `ismad` (`secure_path` lacks `/usr/local/bin`), use an
+  absolute path or `./ismad`.
+
+What `install` does end to end: root check → user existence check → copy
+binary (skipped when source equals target) → install config (existing target
+kept, `.new` written) → create runtime dirs → write unit (existing backed up as
+`.bak.<ts>`) → write `/etc/ismad/installed.json` → `daemon-reload` → `enable`
+→ `start`. Any failure triggers an automatic rollback.
+
+### Uninstall and upgrade
+
+```bash
+sudo ismad uninstall            # stop, remove unit/state; keep config/log/spool
+sudo ismad uninstall --purge    # also remove config/log/spool
+```
+
+Upgrading the binary **cannot** `cp` over a running file (RHEL returns
+`Text file busy`). Two options:
+
+```bash
+# A. stop -> replace -> start
+sudo systemctl stop ismad
+sudo cp new-ismad /usr/local/bin/ismad && sudo chmod 755 /usr/local/bin/ismad
+sudo systemctl start ismad
+
+# B. re-run install from a new staging directory (--source-dir points at the new build)
+sudo /path/to/new/ismad install --config /path/to/new/ismad.yaml --user nms --source-dir /path/to/new
+```
+
+Changing configuration needs **no** reinstall or restart — editing
+`/etc/ismad/ismad.yaml` triggers a hot reload.
+
+## Day-to-day operations
+
+```bash
+sudo systemctl status ismad
+sudo tail -f /var/log/ismad/ismad.log        # also forwarded to journald
+sudo ismad once --config /etc/ismad/ismad.yaml --json   # one cycle, no push, for debugging
+sudo ismad validate-config --config /etc/ismad/ismad.yaml
+sudo systemctl kill -s HUP ismad             # force a reload (no ExecReload in the unit, so systemctl reload is not available)
+```
+
+Hot reload needs **no command at all**: saving the config file is enough —
+fsnotify detects it (150 ms debounce) and reloads. The SIGHUP shown above is
+only a manual fallback.
+
+### Environment notes (measured pitfalls)
+
+| Item | Note |
+|---|---|
+| systemctl | **Never through sudo**. The legacy script queried `systemctl list-units/is-active` as a plain user; production sudoers usually grants only the VERITAS commands, so `sudo -n systemctl` fails |
+| sudoers audit log | In `sudo[pid]: nms : USER=root : COMMAND=...`, `nms` is the requester and `USER=root` the privilege target — this is normal |
+| Command paths | `vradmin printrvg` prints `RvgName: xxx` (with a colon), so parsing must accept it; `hasys`/`hagrp` are symlinks, so `/opt/VRTS/bin/*` is fine in sudoers |
+| NMS address | The sample uses `nms.harman.global.mgmt`; the measured environment uses `nms.harman.com` — verify before deploying |
+| Coexisting with cron | Keeping the legacy cron means double pushes; confirm NMS tolerates that |
+
+## Log content
+
+`push.log_payload: true` by default, matching the old shell script, printing
+each payload and its outcome every cycle:
+
+```
+========== Infoscale status report start ==========
+VVR replication status {"basis":"Logging behind 44KB (≤ 1073741824KB threshold) and SRL usage 0% (≤ 1% threshold)","data_status":"consistent, behind","result":"consistent, up-to-date"}
+Sending payload: {"hostname":"nms1","componentName":"xprtld","status":"active"}
+Send success    {"basis":"http_code=200","component":"xprtld"}
+...
+cycle completed {"collected":19,"sent":19,"failed":0,"elapsed":0.69}
+========== Infoscale status report end ==========
+```
+
+Only two semantics from the shell log are preserved — **cycle start/end
+markers** (everything between them is one cycle) and the **VVR judgement
+basis** (the only locally decided item; thresholds, raw values and Data status
+are needed for triage). Per-collector progress lines such as
+`Service xprtld status` are deliberately not reproduced: the payload already
+carries the status, so repeating it adds noise.
+
+Volume is roughly 19×2+4 lines per cycle; set `push.log_payload: false` to keep
+only the summary, the VVR judgement and failures.
+
+Hot-reload coverage (all verified):
+
+- `general.interval` — the next tick calls `ticker.Reset()`
+- `log.level` / `log.file.*` — level and rotation apply immediately
+- `nms.url` / `push.retry.*` — the Pusher reads the current snapshot on every send, no rebuild
+- `push.spool.*` — spool settings update live; flipping false to true at runtime creates the directory
+
+Not covered: TLS certificate file changes rebuild the client on the next send
+(the connection pool is dropped once); `watchdog` and `service.*` are part of
+the unit definition, so they need `sudo ismad install` to regenerate the unit
+followed by `systemctl daemon-reload`.
+
+## Collector reference
+
+| collector | Command | Note |
+|---|---|---|
+| services | `systemctl list-units` + `is-active` | xprtld / vras-vradmind / vxrsyncd |
+| node_state | `hasys -state` | local node state |
+| service_groups | `hagrp -state` | nms-sg / rvg-sg / vvrnetwork-sg |
+| vvr | `vxdg list` → `vradmin printrvg` → `repstatus` | the only local threshold decision |
+| disks | `vxdisk -o alldgs list` | pattern match plus local-ownership filter |
+| volumes | `vxprint -g nmsdg -vtf -u h` | KSTATE_STATE |
+| ha_summary | `hastatus -sum` | section N only by default (remote cluster); A/B/M/O/P configurable |
+
+## Directory layout
+
+```
+cmd/ismad/           CLI entry point
+internal/config/     config schema, validation, hot-reload Store (fsnotify + SIGHUP)
+internal/logx/       zap wrapper + rotation
+internal/xcmd/       sudo command execution, timeout, process-group kill
+internal/collector/  7 collectors + concurrency-safe registry
+internal/push/       HTTP POST, retry, symmetric jitter, TLS
+internal/spool/      on-disk history (daily JSONL, retention, rate-limited replay)
+internal/daemon/     scheduling, single-instance lock, graceful shutdown, watchdog
+internal/svc/        install/uninstall/unit/sudoers
+internal/selfcheck/  check subcommand
+configs/ismad.yaml   annotated sample config
+```
