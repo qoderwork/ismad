@@ -7,6 +7,7 @@ import (
 
 	"github.com/coreos/go-systemd/v22/daemon"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 
 	"ismad/internal/config"
 )
@@ -20,6 +21,9 @@ import (
 type watchdog struct {
 	log    *zap.Logger
 	active bool
+	// lifeline is set when the unit demands a heartbeat but the config says
+	// disabled. See newWatchdog.
+	lifeline bool
 	// period is the unit's WatchdogSec, kept so the daemon can warn when a
 	// hot-reloaded interval grows too close to it.
 	period time.Duration
@@ -29,35 +33,89 @@ type watchdog struct {
 	failCount int
 }
 
+// watchdogPlan is the decision half of newWatchdog, kept pure so all four
+// config/unit combinations are testable without a systemd environment.
+type watchdogPlan struct {
+	active   bool
+	lifeline bool
+	// note is the log message to emit, empty when nothing needs saying.
+	note  string
+	level zapcore.Level
+}
+
+// planWatchdog decides what to do given the config flag and the unit's
+// WatchdogSec (0 = the unit does not ask for heartbeats).
+//
+//	config on,  unit on   -> heartbeat active, consistent
+//	config on,  unit off  -> no heartbeat, warn (needs `ismad install`)
+//	config off, unit on   -> LIFELINE: keep pinging, or systemd kills the
+//	                         service every WatchdogSec and Restart=always turns
+//	                         that into an endless restart loop
+//	config off, unit off  -> nothing to do
+//
+// The lifeline case is why "just set enabled: false" does not disable a running
+// watchdog: verified on RHEL 9.8 that a Type=simple unit with WatchdogSec=5 and
+// no pings is killed with "Watchdog timeout" within seconds.
+func planWatchdog(enabled bool, period time.Duration) watchdogPlan {
+	switch {
+	case enabled && period > 0:
+		return watchdogPlan{active: true, level: zapcore.InfoLevel,
+			note: "systemd watchdog enabled"}
+	case enabled && period == 0:
+		return watchdogPlan{level: zapcore.WarnLevel,
+			note: "watchdog enabled but the unit has no WatchdogSec=; heartbeat disabled. " +
+				"Re-run `ismad install` to regenerate the unit"}
+	case !enabled && period > 0:
+		return watchdogPlan{active: true, lifeline: true, level: zapcore.WarnLevel,
+			note: "unit requires WatchdogSec but watchdog.enabled is false; sending lifeline pings " +
+				"to avoid a restart loop. Re-run `ismad install` to regenerate the unit without WatchdogSec"}
+	default:
+		return watchdogPlan{}
+	}
+}
+
 func newWatchdog(cfg config.Watchdog, log *zap.Logger) (*watchdog, error) {
 	w := &watchdog{log: log}
-	if !cfg.Enabled {
+
+	period, err := daemon.SdWatchdogEnabled(false)
+	if err != nil {
+		return nil, fmt.Errorf("sd_watchdog_enabled: %w", err)
+	}
+
+	plan := planWatchdog(cfg.Enabled, period)
+	if !plan.active {
+		if plan.note != "" {
+			log.Warn(plan.note)
+		}
 		return w, nil
 	}
-	// Tell systemd startup finished; without this the unit stays in
-	// "activating" until TimeoutStartSec.
+
+	w.active = true
+	w.lifeline = plan.lifeline
+	w.period = period
+
+	// WATCHDOG_USEC can be set while NOTIFY_SOCKET is missing (a unit with
+	// WatchdogSec= but no NotifyAccess=). Without the socket every ping fails,
+	// so verify deliverability before promising a working heartbeat.
 	ok, err := daemon.SdNotify(false, daemon.SdNotifyReady)
 	if err != nil {
 		return nil, fmt.Errorf("sd_notify READY: %w", err)
 	}
 	if !ok {
-		log.Warn("watchdog enabled but NOTIFY_SOCKET is not set; heartbeat disabled")
+		log.Warn("WATCHDOG_USEC is set but NOTIFY_SOCKET is unusable; cannot send heartbeats. " +
+			"Ensure the unit sets NotifyAccess=main")
+		w.active = false
+		w.lifeline = false
+		w.period = 0
 		return w, nil
 	}
-	// Confirm systemd actually configured a watchdog (WATCHDOG_USEC). Without
-	// this check, pings are silently ignored and operators would believe they
-	// have protection they do not.
-	period, err := daemon.SdWatchdogEnabled(false)
-	if err != nil {
-		return nil, fmt.Errorf("sd_watchdog_enabled: %w", err)
+
+	if w.lifeline {
+		log.Warn("watchdog heartbeat running in lifeline mode (config says disabled)",
+			zap.Duration("watchdog_sec", period))
+	} else {
+		log.Info(plan.note, zap.Duration("watchdog_sec", period))
 	}
-	if period == 0 {
-		log.Warn("watchdog enabled but the unit has no WatchdogSec=; heartbeat disabled")
-		return w, nil
-	}
-	w.active = true
-	w.period = period
-	log.Info("systemd watchdog enabled", zap.Duration("watchdog_sec", period))
 	return w, nil
 }
 

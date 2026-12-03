@@ -78,3 +78,42 @@ func TestWatchdogNeedsRestart(t *testing.T) {
 		}
 	}
 }
+
+// The four config/unit combinations, tested on the pure decision function so
+// the result does not depend on systemd being present.
+func TestPlanWatchdog(t *testing.T) {
+	cases := []struct {
+		name       string
+		enabled    bool
+		period     time.Duration
+		wantActive bool
+		wantLife   bool
+		wantNote   bool
+	}{
+		{"config on, unit on", true, 120 * time.Second, true, false, true},
+		{"config on, unit off", true, 0, false, false, true},
+		{"config off, unit on", false, 120 * time.Second, true, true, true},
+		{"config off, unit off", false, 0, false, false, false},
+	}
+	for _, tc := range cases {
+		got := planWatchdog(tc.enabled, tc.period)
+		if got.active != tc.wantActive {
+			t.Errorf("%s: active = %v, want %v", tc.name, got.active, tc.wantActive)
+		}
+		if got.lifeline != tc.wantLife {
+			t.Errorf("%s: lifeline = %v, want %v", tc.name, got.lifeline, tc.wantLife)
+		}
+		if (got.note != "") != tc.wantNote {
+			t.Errorf("%s: note = %q, want present=%v", tc.name, got.note, tc.wantNote)
+		}
+	}
+}
+
+// A lifeline must never be mistaken for a requested heartbeat: needsRestart
+// has to report the disagreement so the operator is told to reinstall the unit.
+func TestWatchdogLifelineShowsAsMismatch(t *testing.T) {
+	w := &watchdog{active: true, lifeline: true, period: 120 * time.Second}
+	if !w.needsRestart(false) {
+		t.Fatal("lifeline with config disabled must be reported as needing a restart")
+	}
+}

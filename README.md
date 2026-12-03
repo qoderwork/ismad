@@ -143,7 +143,16 @@ sudo systemctl kill -s HUP ismad             # 主动触发热重载（unit 无 
 
 心跳由**每轮 cycle 完成后**驱动，不是独立定时器——这样采集卡在 `sudo` 上不返回时就不发心跳，systemd 才会重启。`WatchdogSec` 在 install 生成 unit 时取 `general.interval × 3`，即容忍连续两轮慢/失败周期。
 
-两个前提：必须 `sudo ismad install` 重新生成 unit（`WatchdogSec` 写在 unit 里，热重载不生效）；`general.interval` 热重载调大后，若 `2 × interval > WatchdogSec`，日志会告警提示重装 unit，否则服务会被反复重启。
+**开关都必须重装 unit，不能只改配置**：`WatchdogSec` 写在 unit 文件里，`ismad install` 才会生成。
+
+| 变更 | 只重启服务 | 正确做法 |
+|---|---|---|
+| `false → true` | 不生效（unit 无 `WatchdogSec`，日志告警后禁用） | `ismad install` + `daemon-reload` + `restart` |
+| `true → false` | **危险**：unit 仍有 `WatchdogSec` 但守护进程不再 ping，systemd 会按 `Watchdog timeout` 杀掉并 `Restart=always` 拉起，形成重启循环 | 同样要 `ismad install` 去掉 `WatchdogSec` |
+
+针对上表第二行，守护进程内置**保命机制**：若检测到 unit 要求心跳而配置写着关闭，会继续发送 lifeline ping（服务保持可用）并打 Warn 提示重装 unit——避免"配置没同步就整机反复重启"。实测 RHEL 9.8 上 `WatchdogSec=5` 的 `Type=simple` 单元在无人 ping 时数秒内即被判定 `watchdog timeout`。
+
+另注：`general.interval` 热重载调大后，若 `2 × interval > WatchdogSec`，日志会告警提示重装 unit，否则服务会被反复重启。
 
 ### 环境适配要点（实测踩坑）
 

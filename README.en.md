@@ -182,10 +182,23 @@ so a collection stuck in `sudo` never pings and systemd restarts the unit.
 `WatchdogSec` is generated as `general.interval × 3` at install time, tolerating
 two consecutive slow or failed cycles.
 
-Two prerequisites: `sudo ismad install` must regenerate the unit (`WatchdogSec`
-lives in the unit, so a hot reload cannot change it); and if a hot-reloaded
-`general.interval` grows so that `2 × interval > WatchdogSec`, the log warns and
-the service will be restarted repeatedly until the unit is reinstalled.
+**Both directions need a unit regeneration, not just a config edit** —
+`WatchdogSec` lives in the unit file and only `ismad install` writes it.
+
+| Change | Restart only | Correct procedure |
+|---|---|---|
+| `false → true` | No effect (unit has no `WatchdogSec`; logged and disabled) | `ismad install` + `daemon-reload` + `restart` |
+| `true → false` | **Dangerous**: the unit still has `WatchdogSec` but the daemon stops pinging, so systemd kills it with `Watchdog timeout` and `Restart=always` turns that into a restart loop | Also needs `ismad install` to drop `WatchdogSec` |
+
+For the second row the daemon has a **lifeline**: if the unit demands a heartbeat
+while the config says disabled, it keeps pinging (service stays up) and logs a
+warning telling the operator to reinstall the unit — so a config that is out of
+sync cannot take the host into a restart loop. Measured on RHEL 9.8: a
+`Type=simple` unit with `WatchdogSec=5` and no pings is killed within seconds.
+
+Separately, if a hot-reloaded `general.interval` grows so that
+`2 × interval > WatchdogSec`, the log warns and the service will be restarted
+repeatedly until the unit is reinstalled.
 
 ### Environment notes (measured pitfalls)
 
