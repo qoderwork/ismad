@@ -58,6 +58,11 @@ func TestMain(m *testing.M) {
 			fmt.Print(msg)
 			code = 1
 		}
+	} else {
+		// A failing test always prints "--- FAIL: <name>". Seeing this marker
+		// without one means the failure came from somewhere else entirely, and
+		// that distinction is what makes a red CI run diagnosable.
+		fmt.Printf("\n========== TESTMAIN: m.Run() returned %d ==========\n", code)
 	}
 	os.Exit(code)
 }

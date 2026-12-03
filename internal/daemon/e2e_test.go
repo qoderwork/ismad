@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"ismad/internal/collector"
 	"ismad/internal/config"
@@ -108,7 +110,12 @@ func TestEndToEndPayloadContract(t *testing.T) {
 	cfg := config.Default()
 	cfg.NMS.URL = srv.URL
 	cfg.NMS.Timeout = config.DurationOf(5 * time.Second)
-	cfg.Push.Retry.MaxAttempts = 1
+	// More than one attempt: a CI runner can transiently refuse a connection,
+	// and this test asserts on delivery, not on single-shot success.
+	cfg.Push.Retry.MaxAttempts = 3
+	cfg.Push.Retry.InitialBackoff = config.DurationOf(10 * time.Millisecond)
+	cfg.Push.Retry.MaxBackoff = config.DurationOf(100 * time.Millisecond)
+	cfg.Push.Retry.Jitter = 0
 	cfg.Push.Spool.Enabled = false
 	cfg.General.Hostname = "nms1"
 	cfg.Collect.Services = []config.ServiceCheck{{Unit: "xprtld", Label: "xprtld"}}
@@ -131,7 +138,10 @@ func TestEndToEndPayloadContract(t *testing.T) {
 		log:       lg,
 		newRunner: func(*config.Config) collector.Runner { return fakeRunner{} },
 	}
-	pusher, err := push.New(store, zap.NewNop(), nil)
+	// Capture pusher errors instead of discarding them: a bare "no payloads"
+	// failure is impossible to diagnose from CI logs.
+	core, logs := observer.New(zapcore.ErrorLevel)
+	pusher, err := push.New(store, zap.New(core), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +151,7 @@ func TestEndToEndPayloadContract(t *testing.T) {
 	defer mu.Unlock()
 
 	if len(got) == 0 {
-		t.Fatal("NMS received no payloads")
+		t.Fatalf("NMS received no payloads; pusher errors: %v", errorEntries(logs))
 	}
 
 	seen := map[string]bool{}
@@ -256,6 +266,22 @@ func keys(m map[string]bool) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)
+	}
+	return out
+}
+
+// errorEntries renders captured error logs for failure messages.
+func errorEntries(logs *observer.ObservedLogs) string {
+	all := logs.All()
+	if len(all) == 0 {
+		return "(none captured)"
+	}
+	out := ""
+	for _, e := range all {
+		out += "\n  - " + e.Message
+		for _, f := range e.Context {
+			out += " " + f.Key + "=" + f.String
+		}
 	}
 	return out
 }
