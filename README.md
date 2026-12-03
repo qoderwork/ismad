@@ -135,6 +135,14 @@ sudo systemctl kill -s HUP ismad             # 主动触发热重载（unit 无 
 热重载**不需要任何主动命令**：保存配置文件后 fsnotify 自动检测（150ms 防抖）并重载。
 上面的 SIGHUP 只是手动兜底手段。
 
+### systemd watchdog
+
+`watchdog.enabled: true` 时接入 systemd 的 sd_notify 心跳，用于捕获**进程还活着但采集循环卡死**这一类 `Restart=always` 看不到的故障。
+
+心跳由**每轮 cycle 完成后**驱动，不是独立定时器——这样采集卡在 `sudo` 上不返回时就不发心跳，systemd 才会重启。`WatchdogSec` 在 install 生成 unit 时取 `general.interval × 3`，即容忍连续两轮慢/失败周期。
+
+两个前提：必须 `sudo ismad install` 重新生成 unit（`WatchdogSec` 写在 unit 里，热重载不生效）；`general.interval` 热重载调大后，若 `2 × interval > WatchdogSec`，日志会告警提示重装 unit，否则服务会被反复重启。
+
 ### 环境适配要点（实测踩坑）
 
 | 项 | 说明 |

@@ -119,6 +119,12 @@ service:
   unit_name: ismad.service
 
 watchdog:
+  # systemd sd_notify heartbeat. The daemon pings after each completed cycle,
+  # so the heartbeat period equals general.interval and there is no separate
+  # interval to configure. WatchdogSec is generated as general.interval x 3
+  # when the unit is installed, so two consecutive slow cycles are tolerated
+  # before systemd restarts the unit.
+  #
   # Requires systemd NotifyAccess=main (already in the generated unit).
+  # Enabling it needs `sudo ismad install` to regenerate the unit.
   enabled: false
-  interval: 20s

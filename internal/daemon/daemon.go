@@ -32,6 +32,8 @@ type Daemon struct {
 	// drive the full collect→push path with canned command output instead of
 	// shelling out to VERITAS binaries.
 	newRunner func(*config.Config) collector.Runner
+	// watchdog, when non-nil and active, is pinged after every completed cycle.
+	watchdog *watchdog
 }
 
 func New(store *config.Store, log *logx.Logger) *Daemon {
@@ -102,7 +104,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer wd.stop()
+	d.watchdog = wd
 
 	sigCtx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
@@ -133,6 +135,12 @@ func (d *Daemon) Run(ctx context.Context) error {
 				interval = newInterval
 				ticker.Reset(interval)
 				d.log.L().Info("detection interval updated", zap.Duration("interval", interval))
+				if d.watchdog.tooSlow(interval) {
+					d.log.L().Warn("interval now leaves too little margin under WatchdogSec;"+
+						" systemd may restart the service — reinstall the unit to regenerate it",
+						zap.Duration("interval", interval),
+						zap.Duration("watchdog_sec", d.watchdog.period))
+				}
 			}
 			d.safeCycle(sigCtx, host, pusher)
 		}
@@ -148,6 +156,10 @@ func (d *Daemon) safeCycle(ctx context.Context, host string, pusher *push.Pusher
 				zap.String("stack", string(debug.Stack())),
 			)
 		}
+		// Ping only after the cycle returns — including after a recovered
+		// panic, because the daemon is still able to make progress. A cycle
+		// that hangs never reaches this point, which is the whole point.
+		d.watchdog.ping()
 	}()
 	d.cycle(ctx, host, pusher)
 }

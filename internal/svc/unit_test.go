@@ -48,17 +48,44 @@ func TestRenderUnitNeverSetsNoNewPrivileges(t *testing.T) {
 func TestRenderUnitWatchdog(t *testing.T) {
 	cfg := config.Default()
 	cfg.Watchdog.Enabled = true
-	cfg.Watchdog.Interval = config.DurationOf(20 * 1e9) // 20s
+	cfg.General.Interval = config.DurationOf(20 * 1e9) // 20s
 	data, err := RenderUnit(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	unit := string(data)
-	if !strings.Contains(unit, "WatchdogSec=") {
-		t.Fatal("watchdog enabled but WatchdogSec missing")
+	// The daemon pings once per cycle, so WatchdogSec must be derived from
+	// general.interval (20s x 3 = 60), not from any separate watchdog setting.
+	if !strings.Contains(unit, "WatchdogSec=60") {
+		t.Fatalf("WatchdogSec should be 3x the cycle interval (60), got:\n%s", unit)
 	}
 	if !strings.Contains(unit, "NotifyAccess=main") {
 		t.Fatal("watchdog requires NotifyAccess=main")
+	}
+}
+
+func TestRenderUnitWatchdogScalesWithInterval(t *testing.T) {
+	cfg := config.Default()
+	cfg.Watchdog.Enabled = true
+	cfg.General.Interval = config.DurationOf(120 * 1e9) // 120s
+	data, err := RenderUnit(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "WatchdogSec=360") {
+		t.Fatalf("WatchdogSec should track the interval (120x3=360):\n%s", data)
+	}
+}
+
+func TestRenderUnitWatchdogDisabledOmitsSec(t *testing.T) {
+	cfg := config.Default()
+	cfg.Watchdog.Enabled = false
+	data, err := RenderUnit(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "WatchdogSec") {
+		t.Fatal("disabled watchdog must not emit WatchdogSec")
 	}
 }
 

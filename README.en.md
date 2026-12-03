@@ -163,6 +163,22 @@ Hot reload needs **no command at all**: saving the config file is enough —
 fsnotify detects it (150 ms debounce) and reloads. The SIGHUP shown above is
 only a manual fallback.
 
+### systemd watchdog
+
+With `watchdog.enabled: true` the daemon reports liveness to systemd via
+sd_notify. It catches the class of failure `Restart=always` cannot see: the
+process is alive but the collection loop is wedged.
+
+The heartbeat is driven by **each completed cycle**, not an independent timer —
+so a collection stuck in `sudo` never pings and systemd restarts the unit.
+`WatchdogSec` is generated as `general.interval × 3` at install time, tolerating
+two consecutive slow or failed cycles.
+
+Two prerequisites: `sudo ismad install` must regenerate the unit (`WatchdogSec`
+lives in the unit, so a hot reload cannot change it); and if a hot-reloaded
+`general.interval` grows so that `2 × interval > WatchdogSec`, the log warns and
+the service will be restarted repeatedly until the unit is reinstalled.
+
 ### Environment notes (measured pitfalls)
 
 | Item | Note |

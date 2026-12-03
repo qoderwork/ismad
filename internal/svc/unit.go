@@ -57,12 +57,15 @@ func RenderUnit(cfg *config.Config) ([]byte, error) {
 		Watchdog    bool
 		WatchdogSec int
 	}{
-		User:        cfg.Service.User,
-		Group:       cfg.Service.Group,
-		BinaryPath:  cfg.Service.BinaryPath,
-		ConfigPath:  cfg.Service.ConfigPath,
-		Watchdog:    cfg.Watchdog.Enabled,
-		WatchdogSec: int(time.Duration(cfg.Watchdog.Interval).Seconds() * 2), // systemd uses half internally
+		User:       cfg.Service.User,
+		Group:      cfg.Service.Group,
+		BinaryPath: cfg.Service.BinaryPath,
+		ConfigPath: cfg.Service.ConfigPath,
+		Watchdog:   cfg.Watchdog.Enabled,
+		// The daemon pings once per completed cycle, so the heartbeat period
+		// equals general.interval. WatchdogSec must exceed that with margin:
+		// 3x tolerates two consecutive slow/failed cycles before a restart.
+		WatchdogSec: int(time.Duration(cfg.General.Interval).Seconds() * 3),
 	}
 	var buf bytes.Buffer
 	if err := t.Execute(&buf, data); err != nil {

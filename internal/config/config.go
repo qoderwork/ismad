@@ -148,9 +148,19 @@ type Service struct {
 	UnitName   string `yaml:"unit_name"`
 }
 
+// Watchdog controls the systemd sd_notify heartbeat.
+//
+// The daemon pings after each completed cycle, so the heartbeat period IS
+// general.interval. A separate interval invites a fatal misconfiguration
+// (e.g. general.interval=60s with watchdog.interval=20s gives WatchdogSec=40s,
+// guaranteeing a kill every cycle).
 type Watchdog struct {
-	Enabled  bool     `yaml:"enabled"`
-	Interval Duration `yaml:"interval"`
+	Enabled bool `yaml:"enabled"`
+	// Deprecated: ignored. Retained only so configurations written for older
+	// versions still parse — the loader uses KnownFields(true), so removing
+	// the field would break every existing deployment on upgrade. Will be
+	// removed in the next major version.
+	Interval Duration `yaml:"interval,omitempty"`
 }
 
 // Default returns a configuration with production-safe defaults.
@@ -235,8 +245,7 @@ func Default() *Config {
 			UnitName:   "ismad.service",
 		},
 		Watchdog: Watchdog{
-			Enabled:  false,
-			Interval: DurationOf(20 * time.Second),
+			Enabled: false,
 		},
 	}
 }
@@ -318,9 +327,6 @@ func Validate(c *Config) error {
 	}
 	if c.Service.User == "" {
 		add("service.user must not be empty")
-	}
-	if c.Watchdog.Enabled && c.Watchdog.Interval <= 0 {
-		add("watchdog.interval must be > 0 when watchdog is enabled")
 	}
 	seen := map[string]bool{}
 	for _, s := range c.Collect.Services {

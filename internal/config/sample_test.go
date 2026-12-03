@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -57,5 +58,36 @@ func TestSampleMatchesDefaults(t *testing.T) {
 	}
 	if sample.Collect.Disk.DiskGroup != def.Collect.Disk.DiskGroup {
 		t.Errorf("disk.disk_group: sample=%q default=%q", sample.Collect.Disk.DiskGroup, def.Collect.Disk.DiskGroup)
+	}
+}
+
+// Regression: the watchdog heartbeat moved to general.interval and
+// watchdog.interval became deprecated. Because the loader is strict
+// (KnownFields), an existing deployment whose config still contains the old
+// key must keep starting — otherwise every upgrade bricks the service.
+func TestDeprecatedWatchdogIntervalStillParses(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ismad.yaml")
+	body := `general:
+  interval: 60s
+  base_dir: /tmp/ismad
+nms:
+  url: https://example.com/report
+  timeout: 5s
+log:
+  level: info
+  format: console
+  file:
+    path: /tmp/ismad/ismad.log
+    max_size_mb: 10
+watchdog:
+  enabled: false
+  interval: 20s
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadFile(path); err != nil {
+		t.Fatalf("config with deprecated watchdog.interval must still load: %v", err)
 	}
 }

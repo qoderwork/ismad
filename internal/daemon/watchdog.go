@@ -11,51 +11,90 @@ import (
 	"ismad/internal/config"
 )
 
-// watchdog sends WATCHDOG=1 to systemd at half the WatchdogSec interval.
-// If it stops (deadlock/stall), systemd restarts the unit.
+// watchdog reports business health to systemd via sd_notify.
+//
+// Crucially it does NOT run its own ticker: the daemon calls ping() only after
+// a cycle has actually completed. A ticker would keep reporting "alive" even
+// when the collection loop is wedged on a hung sudo command — which is exactly
+// the failure the watchdog exists to catch.
 type watchdog struct {
-	stopCh chan struct{}
-	once   sync.Once
+	log    *zap.Logger
+	active bool
+	// period is the unit's WatchdogSec, kept so the daemon can warn when a
+	// hot-reloaded interval grows too close to it.
+	period time.Duration
+
+	mu        sync.Mutex
+	lastPing  time.Time
+	failCount int
 }
 
 func newWatchdog(cfg config.Watchdog, log *zap.Logger) (*watchdog, error) {
-	w := &watchdog{stopCh: make(chan struct{})}
+	w := &watchdog{log: log}
 	if !cfg.Enabled {
 		return w, nil
 	}
+	// Tell systemd startup finished; without this the unit stays in
+	// "activating" until TimeoutStartSec.
 	ok, err := daemon.SdNotify(false, daemon.SdNotifyReady)
 	if err != nil {
 		return nil, fmt.Errorf("sd_notify READY: %w", err)
 	}
 	if !ok {
-		log.Warn("watchdog enabled but NOTIFY_SOCKET is not set")
+		log.Warn("watchdog enabled but NOTIFY_SOCKET is not set; heartbeat disabled")
 		return w, nil
 	}
-	interval := time.Duration(cfg.Interval) / 2
-	if interval <= 0 {
-		interval = time.Second
+	// Confirm systemd actually configured a watchdog (WATCHDOG_USEC). Without
+	// this check, pings are silently ignored and operators would believe they
+	// have protection they do not.
+	period, err := daemon.SdWatchdogEnabled(false)
+	if err != nil {
+		return nil, fmt.Errorf("sd_watchdog_enabled: %w", err)
 	}
-	go func() {
-		t := time.NewTicker(interval)
-		defer t.Stop()
-		for {
-			select {
-			case <-w.stopCh:
-				return
-			case <-t.C:
-				if _, err := daemon.SdNotify(false, daemon.SdNotifyWatchdog); err != nil {
-					log.Warn("sd_notify watchdog failed", zap.Error(err))
-				}
-			}
-		}
-	}()
-	log.Info("systemd watchdog enabled", zap.Duration("ping", interval))
+	if period == 0 {
+		log.Warn("watchdog enabled but the unit has no WatchdogSec=; heartbeat disabled")
+		return w, nil
+	}
+	w.active = true
+	w.period = period
+	log.Info("systemd watchdog enabled", zap.Duration("watchdog_sec", period))
 	return w, nil
 }
 
-func (w *watchdog) stop() {
-	if w == nil {
+// ping reports a completed cycle. Cheap and non-blocking; errors are logged at
+// a reduced rate so a broken NOTIFY_SOCKET cannot flood the journal.
+func (w *watchdog) ping() {
+	if w == nil || !w.active {
 		return
 	}
-	w.once.Do(func() { close(w.stopCh) })
+	w.mu.Lock()
+	w.lastPing = time.Now()
+	w.mu.Unlock()
+
+	if _, err := daemon.SdNotify(false, daemon.SdNotifyWatchdog); err != nil {
+		w.mu.Lock()
+		w.failCount++
+		n := w.failCount
+		w.mu.Unlock()
+		// Log the first failure, then every 20th, so a persistent failure is
+		// visible without one line per cycle.
+		if n == 1 || n%20 == 0 {
+			w.log.Warn("sd_notify WATCHDOG failed",
+				zap.Error(err), zap.Int("consecutive_failures", n))
+		}
+		return
+	}
+	w.mu.Lock()
+	w.failCount = 0
+	w.mu.Unlock()
+}
+
+// tooSlow reports whether a cycle interval leaves too little margin under
+// WatchdogSec. Two cycles must fit inside the window so a single slow cycle
+// does not trigger a restart.
+func (w *watchdog) tooSlow(interval time.Duration) bool {
+	if w == nil || !w.active {
+		return false
+	}
+	return interval*2 > w.period
 }
