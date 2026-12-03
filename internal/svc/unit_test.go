@@ -145,3 +145,43 @@ func TestRenderSudoersDeduplicatesPaths(t *testing.T) {
 		t.Fatalf("duplicate command path not deduplicated:\n%s", b.String())
 	}
 }
+
+// Regression: sudoers requires comma-separated commands. Generating
+// "cmd1 \<newline> cmd2" makes sudo read it as a single command whose argument
+// is cmd2, so no NOPASSWD grant matches and every sudo-backed collector returns
+// UNKNOWN. This shipped once and broke a production host.
+func TestRenderSudoersCommaSeparatesCommands(t *testing.T) {
+	var buf strings.Builder
+	cfg := config.Default()
+	if err := RenderSudoers(cfg, "nms", &buf); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	var cmdLines []string
+	for _, l := range lines {
+		if strings.HasPrefix(l, "    /") {
+			cmdLines = append(cmdLines, l)
+		}
+	}
+	if len(cmdLines) < 2 {
+		t.Fatalf("expected several command lines, got %d:/n%s", len(cmdLines), out)
+	}
+	// Every command except the last must end with a comma (before the
+	// continuation backslash).
+	for i, l := range cmdLines {
+		l = strings.TrimSpace(l)
+		if i == len(cmdLines)-1 {
+			if strings.HasSuffix(l, ",") || strings.HasSuffix(l, "\\") {
+				t.Errorf("last command must have no continuation: %q", l)
+			}
+			continue
+		}
+		// The continuation means the raw line ends with a backslash; the comma
+		// must come immediately before it.
+		if !strings.HasSuffix(l, `, \`) {
+			t.Errorf("command %d must end with comma+continuation, got %q", i, l)
+		}
+	}
+}

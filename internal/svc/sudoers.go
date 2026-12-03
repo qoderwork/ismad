@@ -23,6 +23,10 @@ func RenderSudoers(cfg *config.Config, user string, w io.Writer) error {
 		"# Install with: sudo visudo -cf /etc/sudoers.d/ismad",
 		fmt.Sprintf("%s ALL=(root) NOPASSWD: \\", user),
 	}
+	// Systemctl is deliberately absent: the runner invokes it directly
+	// (list-units / is-active are world-readable), so granting it via sudo
+	// would only widen the blast radius — `sudo systemctl stop <anything>` is
+	// far more than this daemon needs.
 	paths := []string{
 		cmds.Hasys,
 		cmds.Hagrp,
@@ -31,7 +35,6 @@ func RenderSudoers(cfg *config.Config, user string, w io.Writer) error {
 		cmds.Vradmin,
 		cmds.Vxprint,
 		cmds.Vxdisk,
-		cmds.Systemctl,
 	}
 	clean := make([]string, 0, len(paths))
 	seen := map[string]bool{}
@@ -42,8 +45,12 @@ func RenderSudoers(cfg *config.Config, user string, w io.Writer) error {
 		seen[p] = true
 		clean = append(clean, p)
 	}
+	// Commands MUST be comma-separated. A bare backslash only continues the
+	// line, so "cmd1 \ cmd2" parses as one command whose argument is "cmd2" —
+	// sudo then matches neither, every NOPASSWD grant silently fails, and the
+	// daemon reports UNKNOWN for everything (observed in production).
 	for i, p := range clean {
-		suffix := " \\"
+		suffix := ", \\"
 		if i == len(clean)-1 {
 			suffix = ""
 		}
