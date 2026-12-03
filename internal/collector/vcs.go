@@ -58,8 +58,14 @@ func (c *serviceGroups) Collect(ctx context.Context, env *Env) []Report {
 		for _, line := range lines {
 			f := strings.Fields(line)
 			if len(f) >= 4 && f[0] == sg && strings.Contains(f[2], env.Hostname) {
-				status = strings.Trim(f[3], "|")
-				break
+				// hagrp wraps state in pipes ("|OFFLINE|"). Trimming can yield
+				// an empty string for malformed input ("|"), which must not be
+				// reported as a valid status — NMS would treat "" as unknown
+				// anyway, so normalise to UNKNOWN here.
+				if v := strings.Trim(f[3], "|"); v != "" {
+					status = v
+					break
+				}
 			}
 		}
 		out = append(out, Report{Hostname: env.Hostname, ComponentName: sg, Status: status})
@@ -118,6 +124,11 @@ func (c *haSummary) Collect(ctx context.Context, env *Env) []Report {
 				Status:        fmt.Sprintf("%s_probed%s_auto%s", strings.Trim(f[5], "|"), f[3], f[4]),
 			})
 		case "M": // WAN HEARTBEAT: M heartbeat to state
+			// f[3] is required here; the shared len(f) >= 3 guard is not
+			// enough and indexing it would panic on a truncated line.
+			if len(f) < 4 {
+				continue
+			}
 			out = append(out, Report{
 				Hostname:      env.Hostname,
 				ComponentName: fmt.Sprintf("heartbeat_%s_to_%s", f[1], f[2]),

@@ -211,3 +211,30 @@ func TestCollectorsRegistered(t *testing.T) {
 		}
 	}
 }
+
+// Regression: a truncated M line used to index f[3] with only 3 fields and
+// panic the whole collector. Fuzzing (FuzzCollectorsPipe) found this.
+func TestHASummaryTruncatedLineDoesNotPanic(t *testing.T) {
+	cfg := config.Default()
+	cfg.Collect.HAsections = []string{"M"}
+	r := &fakeRunner{veritas: map[string]string{
+		"hastatus": "M hb1 hb2\n", // missing the state column
+	}}
+	env := &Env{Cfg: cfg, Hostname: "nms1", Runner: r, Log: zap.NewNop()}
+	if got := (&haSummary{}).Collect(context.Background(), env); len(got) != 0 {
+		t.Fatalf("expected no report for truncated line, got %+v", got)
+	}
+}
+
+// Regression: "|" trims to an empty status; it must normalise to UNKNOWN.
+func TestServiceGroupEmptyPipeBecomesUnknown(t *testing.T) {
+	r := &fakeRunner{veritas: map[string]string{
+		"hagrp": "nms-sg State localclus:nms1 |\n",
+	}}
+	reports := (&serviceGroups{}).Collect(context.Background(), envWith(r))
+	for _, rp := range reports {
+		if rp.ComponentName == "nms-sg" && rp.Status != "UNKNOWN" {
+			t.Fatalf("empty pipe should yield UNKNOWN, got %q", rp.Status)
+		}
+	}
+}
