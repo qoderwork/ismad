@@ -103,10 +103,10 @@ log:
   format: console          # console | json
   file:
     path: /var/log/ismad/ismad.log
-    max_size_mb: 10
-    max_backups: 5
+    max_size_mb: 30
+    max_backups: 10
     max_age_days: 30
-    compress: false
+    compress: true
 
 service:
   # Default runtime user; override per host with `ismad install --user <user>`.
@@ -127,4 +127,4 @@ watchdog:
   #
   # Requires systemd NotifyAccess=main (already in the generated unit).
   # Enabling it needs `sudo ismad install` to regenerate the unit.
-  enabled: false
+  enabled: true

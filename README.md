@@ -10,7 +10,7 @@ Go 重写版 InfoScale 状态采集上报程序，替代 `report_infoscale_statu
 | 项 | 决定 |
 |---|---|
 | 运行身份 | 非 root。默认 `ismad`，`install --user` 可覆盖任意用户 |
-| 提权 | 显式 `sudo ismad install/uninstall`；程序检测 `geteuid()!=0` 直接拒绝 |
+| 提权 | 显式 `sudo /usr/local/bin/ismad install/uninstall`；程序检测 `geteuid()!=0` 直接拒绝 |
 | sudoers | 程序**不写**；`ismad sudoers --user <u>` 只打印片段，运维自行审核安装 |
 | 配置热重载 | fsnotify + SIGHUP 双通道，`atomic.Pointer` 不可变快照，校验失败保留旧配置 |
 | 历史保留 | `push.spool.enabled` 默认 false（只推最新）；开启后按天 JSONL，支持 retention/max_bytes/replay_rate |
@@ -86,7 +86,7 @@ sudo ./ismad install --config ./ismad.yaml --user nms
 
 # 3）验证
 sudo systemctl status ismad
-sudo -u nms ./ismad check --config /etc/ismad/ismad.yaml
+sudo -u nms /usr/local/bin/ismad check --config /etc/ismad/ismad.yaml
 ```
 
 要点：
@@ -106,8 +106,8 @@ sudo -u nms ./ismad check --config /etc/ismad/ismad.yaml
 ### 卸载与升级
 
 ```bash
-sudo ismad uninstall            # 停服务、删 unit/state；保留配置/日志/spool
-sudo ismad uninstall --purge    # 连配置/日志/spool 一起删
+sudo /usr/local/bin/ismad uninstall            # 停服务、删 unit/state；保留配置/日志/spool
+sudo /usr/local/bin/ismad uninstall --purge    # 连配置/日志/spool 一起删（含 /etc/ismad 配置与日志目录）
 ```
 
 升级二进制**不能**直接 `cp` 覆盖正在运行的文件（RHEL 报 `Text file busy`）。两种方式：
@@ -129,8 +129,8 @@ sudo /path/to/new/ismad install --config /path/to/new/ismad.yaml --user nms --so
 ```bash
 sudo systemctl status ismad
 sudo tail -f /var/log/ismad/ismad.log        # 同时进 journald
-sudo ismad once --config /etc/ismad/ismad.yaml --json   # 跑一轮，不推送，排查用
-sudo ismad validate-config --config /etc/ismad/ismad.yaml
+ismad once --config /etc/ismad/ismad.yaml --json          # 以 daemon 用户跑一轮，不推送，排查用
+ismad validate-config --config /etc/ismad/ismad.yaml
 sudo systemctl kill -s HUP ismad             # 主动触发热重载（unit 无 ExecReload，不能用 systemctl reload）
 ```
 
@@ -160,6 +160,7 @@ sudo systemctl kill -s HUP ismad             # 主动触发热重载（unit 无 
 |---|---|
 | systemctl | **不走 sudo**。legacy 脚本用普通用户直接 `systemctl list-units/is-active`；生产 sudoers 通常只授权 Veritas 命令，`sudo -n systemctl` 会失败 |
 | sudoers 审计日志 | `sudo[pid]: nms : USER=root : COMMAND=...` 中 `nms` 是发起者、`USER=root` 是提权目标，属正常 |
+| sudo 找不到 ismad | `sudo ismad ...` 会报 `command not found`：sudo 用 `secure_path`（`/sbin:/bin:/usr/sbin:/usr/bin`）解析命令，**不含 `/usr/local/bin`**，且 `-u` 只改身份不改查找路径。一律用绝对路径 `sudo /usr/local/bin/ismad ...` |
 | 命令路径 | `vradmin printrvg` 输出是 `RvgName: xxx`（带冒号），解析必须兼容；`hasys`/`hagrp` 等是 symlink，sudoers 写 `/opt/VRTS/bin/*` 即可 |
 | NMS 地址 | 样例是 `nms.harman.global.mgmt`；实测环境是 `nms.harman.com`，部署前务必核对 |
 | cron 共存 | 若保留 legacy cron，会与 ismad 双重推送；需确认 NMS 侧可接受 |
@@ -191,7 +192,7 @@ cycle completed {"collected":19,"sent":19,"failed":0,"elapsed":0.69}
 - `push.spool.*` —— spool 参数即时更新；运行期从 false 改为 true 会自动建目录
 
 未覆盖：TLS 证书文件变更会在下次发送时重建 client（连接池会丢弃一次）；`watchdog` 和
-`service.*` 属于 unit 定义，需 `sudo ismad install` 重新生成 unit 后 `systemctl daemon-reload`。
+`service.*` 属于 unit 定义，需 `sudo /usr/local/bin/ismad install` 重新生成 unit 后 `systemctl daemon-reload`。
 
 ## 采集项对照
 

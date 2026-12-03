@@ -1,7 +1,7 @@
 // Package selfcheck implements `ismad check`: verify the runtime environment
 // without modifying anything. It is intended to be run as the daemon user:
 //
-//	sudo -u ismad ismad check --config /etc/ismad/ismad.yaml
+//	sudo -u ismad /usr/local/bin/ismad check --config /etc/ismad/ismad.yaml
 package selfcheck
 
 import (

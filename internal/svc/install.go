@@ -44,9 +44,18 @@ type Options struct {
 }
 
 // CheckRoot returns an error if not running as root.
+//
+// The hint uses an absolute path on purpose: sudo resolves command names via
+// its own secure_path (/sbin:/bin:/usr/sbin:/usr/bin), which does not include
+// /usr/local/bin where this binary lives. "sudo ismad install" therefore fails
+// with "command not found" on a stock RHEL host.
 func CheckRoot() error {
 	if os.Geteuid() != 0 {
-		return errors.New("install/uninstall must run as root; use: sudo ismad install")
+		self, err := os.Executable()
+		if err != nil || self == "" {
+			self = "ismad"
+		}
+		return fmt.Errorf("install/uninstall must run as root; use: sudo %s install", self)
 	}
 	return nil
 }
@@ -241,7 +250,9 @@ func Install(cfg *config.Config, opt Options, stdout io.Writer) error {
 	_, _ = fmt.Fprintf(stdout, "[INFO] Binary: %s\n[INFO] Config: %s\n[INFO] Unit:   %s\n",
 		state.BinaryPath, state.ConfigPath, unitPath)
 	_, _ = fmt.Fprintf(stdout, "[INFO] Run as: %s\n", state.User)
-	_, _ = fmt.Fprintf(stdout, "[INFO] Next:   sudo -u %s ismad check   (verify sudo permissions)\n", state.User)
+	// Absolute path for the same secure_path reason as CheckRoot.
+	_, _ = fmt.Fprintf(stdout, "[INFO] Next:   sudo -u %s %s check   (verify sudo permissions)\n",
+		state.User, state.BinaryPath)
 	return nil
 }
 

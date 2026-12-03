@@ -12,7 +12,7 @@ NMS on a fixed interval.
 | Item | Decision |
 |---|---|
 | Run identity | Non-root. Defaults to `ismad`; `install --user` overrides any user |
-| Privilege | Explicit `sudo ismad install/uninstall`; the program refuses when `geteuid()!=0` |
+| Privilege | Explicit `sudo /usr/local/bin/ismad install/uninstall`; the program refuses when `geteuid()!=0` |
 | sudoers | Program **never writes** it; `ismad sudoers --user <u>` only prints a snippet for review |
 | Hot reload | fsnotify + SIGHUP, `atomic.Pointer` immutable snapshot, invalid config keeps the old snapshot |
 | History | `push.spool.enabled` defaults to false (latest only); when on, daily JSONL with retention/max_bytes/replay_rate |
@@ -137,8 +137,8 @@ kept, `.new` written) → create runtime dirs → write unit (existing backed up
 ### Uninstall and upgrade
 
 ```bash
-sudo ismad uninstall            # stop, remove unit/state; keep config/log/spool
-sudo ismad uninstall --purge    # also remove config/log/spool
+sudo /usr/local/bin/ismad uninstall            # stop, remove unit/state; keep config/log/spool
+sudo /usr/local/bin/ismad uninstall --purge    # also remove config/log/spool
 ```
 
 Upgrading the binary **cannot** `cp` over a running file (RHEL returns
@@ -162,8 +162,8 @@ Changing configuration needs **no** reinstall or restart — editing
 ```bash
 sudo systemctl status ismad
 sudo tail -f /var/log/ismad/ismad.log        # also forwarded to journald
-sudo ismad once --config /etc/ismad/ismad.yaml --json   # one cycle, no push, for debugging
-sudo ismad validate-config --config /etc/ismad/ismad.yaml
+ismad once --config /etc/ismad/ismad.yaml --json          # one cycle as the daemon user, no push
+ismad validate-config --config /etc/ismad/ismad.yaml
 sudo systemctl kill -s HUP ismad             # force a reload (no ExecReload in the unit, so systemctl reload is not available)
 ```
 
@@ -206,6 +206,7 @@ repeatedly until the unit is reinstalled.
 |---|---|
 | systemctl | **Never through sudo**. The legacy script queried `systemctl list-units/is-active` as a plain user; production sudoers usually grants only the VERITAS commands, so `sudo -n systemctl` fails |
 | sudoers audit log | In `sudo[pid]: nms : USER=root : COMMAND=...`, `nms` is the requester and `USER=root` the privilege target — this is normal |
+| `sudo ismad` not found | `sudo ismad ...` fails with `command not found`: sudo resolves the command through `secure_path` (`/sbin:/bin:/usr/sbin:/usr/bin`), which **excludes `/usr/local/bin`**, and `-u` changes only the identity, not the lookup path. Always use the absolute path: `sudo /usr/local/bin/ismad ...` |
 | Command paths | `vradmin printrvg` prints `RvgName: xxx` (with a colon), so parsing must accept it; `hasys`/`hagrp` are symlinks, so `/opt/VRTS/bin/*` is fine in sudoers |
 | NMS address | The sample uses `nms.harman.global.mgmt`; the measured environment uses `nms.harman.com` — verify before deploying |
 | Coexisting with cron | Keeping the legacy cron means double pushes; confirm NMS tolerates that |
@@ -244,7 +245,7 @@ Hot-reload coverage (all verified):
 
 Not covered: TLS certificate file changes rebuild the client on the next send
 (the connection pool is dropped once); `watchdog` and `service.*` are part of
-the unit definition, so they need `sudo ismad install` to regenerate the unit
+the unit definition, so they need `sudo /usr/local/bin/ismad install` to regenerate the unit
 followed by `systemctl daemon-reload`.
 
 ## Collector reference
