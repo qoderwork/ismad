@@ -78,6 +78,13 @@ func (l *Logger) apply(cfg *config.Config, initial bool) error {
 	// rotation state survive reloads.
 	if cfg.Log.File.Path != "" {
 		if l.file == nil || l.file.Filename != cfg.Log.File.Path {
+			// The path changed: release the previous writer before replacing
+			// it, otherwise its file handle and mill goroutine leak on every
+			// path change. (lumberjack's mill goroutine may linger until the
+			// next write; it is bounded per-writer, not per-cycle.)
+			if l.file != nil {
+				_ = l.file.Close()
+			}
 			if err := os.MkdirAll(filepath.Dir(cfg.Log.File.Path), 0o750); err != nil {
 				return fmt.Errorf("create log dir: %w", err)
 			}
