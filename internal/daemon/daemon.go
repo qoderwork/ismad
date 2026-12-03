@@ -28,10 +28,20 @@ import (
 type Daemon struct {
 	store *config.Store
 	log   *logx.Logger
+	// newRunner builds the command runner for a cycle. Overridable so tests can
+	// drive the full collect→push path with canned command output instead of
+	// shelling out to VERITAS binaries.
+	newRunner func(*config.Config) collector.Runner
 }
 
 func New(store *config.Store, log *logx.Logger) *Daemon {
-	return &Daemon{store: store, log: log}
+	return &Daemon{
+		store: store,
+		log:   log,
+		newRunner: func(c *config.Config) collector.Runner {
+			return xcmd.New(c)
+		},
+	}
 }
 
 // Run blocks until SIGTERM/SIGINT or a fatal error.
@@ -152,7 +162,7 @@ func (d *Daemon) cycle(ctx context.Context, host string, pusher *push.Pusher) {
 	log.Info("========== Infoscale status report start ==========")
 	defer log.Info("========== Infoscale status report end ==========")
 
-	reports := collectAll(ctx, cfg, host, d.log)
+	reports := collectAll(ctx, cfg, host, d.log, d.newRunner)
 
 	// Bound push concurrency with the same worker_pool setting. Unbounded
 	// goroutines per report would hammer a recovering NMS and defeat retry.
@@ -199,7 +209,7 @@ pushLoop:
 
 // collectAll runs collectors through a bounded worker pool. Results are
 // returned in a deterministic order (collector name, then emission order).
-func collectAll(ctx context.Context, cfg *config.Config, host string, lg *logx.Logger) []collector.Report {
+func collectAll(ctx context.Context, cfg *config.Config, host string, lg *logx.Logger, newRunner func(*config.Config) collector.Runner) []collector.Report {
 	items := collector.All()
 	poolSize := cfg.Collect.WorkerPool
 	if poolSize < 1 {
@@ -229,7 +239,7 @@ func collectAll(ctx context.Context, cfg *config.Config, host string, lg *logx.L
 				env := &collector.Env{
 					Cfg:      cfg,
 					Hostname: host,
-					Runner:   xcmd.New(cfg),
+					Runner:   newRunner(cfg),
 					Log:      lg.L(),
 				}
 				results[j.idx] = collector.SafeCollect(ctx, j.c, env)
@@ -290,7 +300,7 @@ func ensureDirs(cfg *config.Config) error {
 // up /var/lib/ismad (e.g. when run as an unprivileged user from /tmp).
 func (d *Daemon) CycleOnce(ctx context.Context) ([]collector.Report, error) {
 	cfg := d.store.Load()
-	return collectAll(ctx, cfg, hostname(cfg), d.log), nil
+	return collectAll(ctx, cfg, hostname(cfg), d.log, d.newRunner), nil
 }
 
 var errLockHeld = errors.New("another ismad instance is running")

@@ -31,10 +31,12 @@ NMS on a fixed interval.
 ## Build and quality gates
 
 ```bash
-make ci             # one shot: fmt → vet → lint → docs → deps → vuln → test-race → cover-check → build
+make ci             # one shot: fmt → vet → lint → docs → deps → vuln → licenses → test-race → cover-check → build
 make linux          # build/ismad-linux-amd64 (static, CGO_ENABLED=0)
 make linux-arm64    # build/ismad-linux-arm64
 make vuln           # govulncheck call-chain vulnerability scan
+make licenses       # dependency license compliance (blocks GPL/AGPL) + inventory
+make sbom           # CycloneDX SBOM (delivery artifact)
 make cover          # coverage report + HTML entry point
 make help           # list all targets
 ```
@@ -49,11 +51,12 @@ Gate details:
 | `docs` | zh/en README structure parity (heading levels, code blocks, tables) plus relative-link validity |
 | `deps` | `go mod tidy` must be idempotent (running it changes nothing) |
 | `vuln` | govulncheck v1.1.4; **requires Go ≥ 1.27.4** — below that the scan is skipped with a warning (the CVEs are in the standard library, not fixable in code) |
+| `licenses` | go-licenses validates every dependency and blocks GPL/AGPL/SSPL-style copyleft; emits a CSV inventory |
 | `test-race` | `go test -race`; Windows dev boxes need `CGO_CFLAGS="-O2 -g" CGO_LDFLAGS="-lsynchronization"` (baked into the Makefile) |
-| `cover-check` | Total coverage must stay at or above **40%** (`scripts/coverage-gate.sh`, currently 44.6%) |
+| `cover-check` | Total coverage must stay at or above **45%** (`scripts/coverage-gate.sh`, currently 51.4%) |
 | `build` | Static binary with `-trimpath -s -w` and injected version/commit/buildDate |
 
-CI lives in `.github/workflows/ci.yml` with six jobs: test (race+deps) / vuln / fuzz / coverage / lint / docs + build (amd64+arm64, including `verify-build.sh` to assert static linking, stripped symbols and injected metadata).
+CI lives in `.github/workflows/ci.yml` with seven jobs: test (race+deps) / vuln / fuzz / coverage / lint / docs / licenses+sbom, plus build (amd64+arm64, including `verify-build.sh` to assert static linking, stripped symbols and injected metadata).
 
 ### Toolchain requirement
 
@@ -67,9 +70,12 @@ makes an older toolchain refuse to build, while the latter would still admit
 1.27.0–1.27.3, which carry the unfixed CVEs. CI pins `GO_VERSION: 1.27.4`.
 
 The test suite covers: unit tests, `-race` data-race detection, **goleak
-goroutine-leak detection** (`TestMain` in daemon/config/push/collector) and
+goroutine-leak detection** (`TestMain` in daemon/config/push/collector),
 **fuzzing** (`FuzzVVRJudge` / `FuzzCollectorsPipe` against the VERITAS text
-output parsers).
+output parsers), **end-to-end contract tests** (fake NMS + real Pusher,
+asserting the payload keys match the compatibility contract byte for byte) and
+**lifecycle tests** (immediate first cycle, clean SIGTERM shutdown, lock
+release, panic isolation).
 
 `.golangci.yml` pins the enabled linter set explicitly so a new release's
 default rules cannot turn yesterday's green build red. Seven gosec rules

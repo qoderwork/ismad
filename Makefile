@@ -8,9 +8,9 @@ CGO_CFLAGS ?= -O2 -g
 CGO_LDFLAGS ?= -lsynchronization
 
 COVER_FILE := coverage.out
-# Current total is ~44%; gate sits below it so real regressions fail while
+# Current total is ~51%; gate sits below it so real regressions fail while
 # small refactors do not. Raise it as coverage improves.
-COVER_MIN ?= 40
+COVER_MIN ?= 45
 
 GOLANGCI_VERSION := v2.15.0
 GOVULNCHECK_VERSION := v1.1.4
@@ -25,12 +25,12 @@ LDFLAGS := -s -w \
 	-X main.commit=$(COMMIT) \
 	-X main.buildDate=$(BUILD_DATE)
 
-.PHONY: all ci fmt vet lint docs deps vuln test test-race cover cover-check bench build linux linux-arm64 verify-build clean help
+.PHONY: all ci fmt vet lint docs deps vuln licenses sbom test test-race cover cover-check bench build linux linux-arm64 verify-build clean help
 
 all: ci
 
 ## ci: full gate — what must pass before a commit/merge
-ci: fmt vet lint docs deps vuln test-race cover-check build
+ci: fmt vet lint docs deps vuln licenses test-race cover-check build
 	@echo "== ci passed =="
 
 fmt:
@@ -66,6 +66,16 @@ deps:
 ## vuln: call-chain-aware vulnerability scan (skips below Go 1.27.4)
 vuln:
 	@bash scripts/vuln-check.sh
+
+## licenses: dependency license compliance (blocks copyleft) + CSV inventory
+licenses:
+	@bash scripts/license-check.sh $(BUILD_DIR)/third-party-licenses.csv
+
+## sbom: CycloneDX SBOM of module dependencies (delivery artifact)
+sbom:
+	@mkdir -p $(BUILD_DIR)
+	$(GO) run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@latest mod -json -output $(BUILD_DIR)/sbom.json .
+	@echo "sbom: $(BUILD_DIR)/sbom.json"
 
 test:
 	@echo "== go test =="

@@ -128,6 +128,31 @@ jobs:
       - name: README parity and links
         run: python3 scripts/check-docs-parity.py
 
+  # Delivery compliance: no copyleft dependency may slip in, and the customer
+  # gets a machine-readable component inventory + SBOM.
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: License compliance
+        run: make licenses
+
+      - name: Generate SBOM
+        run: make sbom
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compliance
+          path: |
+            build/third-party-licenses.csv
+            build/sbom.json
+          if-no-files-found: warn
+
   # Production target is RHEL x86_64; arm64 is built to catch arch assumptions.
   build:
     runs-on: ubuntu-latest

@@ -29,10 +29,12 @@ Go 重写版 InfoScale 状态采集上报程序，替代 `report_infoscale_statu
 ## 构建与质量门禁
 
 ```bash
-make ci             # 一键全过：fmt → vet → lint → docs → deps → vuln → test-race → cover-check → build
+make ci             # 一键全过：fmt → vet → lint → docs → deps → vuln → licenses → test-race → cover-check → build
 make linux          # build/ismad-linux-amd64（静态，CGO_ENABLED=0）
 make linux-arm64    # build/ismad-linux-arm64
 make vuln           # govulncheck 调用链级漏洞扫描
+make licenses       # 依赖许可证合规（拦截 GPL/AGPL）+ 第三方组件清单
+make sbom           # 生成 CycloneDX SBOM（交付物）
 make cover          # 覆盖率报告 + HTML 入口
 make help           # 列出所有目标
 ```
@@ -47,11 +49,12 @@ make help           # 列出所有目标
 | `docs` | 中英 README 结构对齐（标题层级、代码块、表格数）+ 相对链接有效性 |
 | `deps` | `go mod tidy` 必须是幂等的（跑一遍不改变 go.mod/go.sum） |
 | `vuln` | govulncheck v1.1.4；**要求 Go ≥ 1.27.4**，低于该版本会跳过并告警（漏洞在标准库里，改代码解决不了） |
+| `licenses` | go-licenses 检查所有依赖，拦截 GPL/AGPL/SSPL 等传染性协议，输出 CSV 清单 |
 | `test-race` | `go test -race`；Windows 开发机需 `CGO_CFLAGS="-O2 -g" CGO_LDFLAGS="-lsynchronization"`（Makefile 已内置） |
-| `cover-check` | 总覆盖率不得低于 **40%**（`scripts/coverage-gate.sh`，当前 44.6%） |
+| `cover-check` | 总覆盖率不得低于 **45%**（`scripts/coverage-gate.sh`，当前 51.4%） |
 | `build` | 静态二进制，`-trimpath -s -w` 并注入 version/commit/buildDate |
 
-CI 见 `.github/workflows/ci.yml`，六个 job：test（race+deps）/ vuln / fuzz / coverage / lint / docs + build（amd64+arm64，含 `verify-build.sh` 校验静态链接、符号剥离与版本注入）。
+CI 见 `.github/workflows/ci.yml`，七个 job：test（race+deps）/ vuln / fuzz / coverage / lint / docs / licenses+sbom，外加 build（amd64+arm64，含 `verify-build.sh` 校验静态链接、符号剥离与版本注入）。
 
 ### 工具链要求
 
@@ -59,7 +62,7 @@ CI 见 `.github/workflows/ci.yml`，六个 job：test（race+deps）/ vuln / fuz
 
 这个约束写进了 `go.mod` 的 `go 1.27.4`（不是 `go 1.27`）：前者会让旧工具链直接拒绝构建，后者会放过 1.27.0~1.27.3 这些仍带漏洞的版本。CI 固定 `GO_VERSION: 1.27.4`。
 
-测试体系包含：单元测试、`-race` 数据竞争检测、**goleak goroutine 泄漏检测**（daemon/config/push/collector 四个包用 `TestMain` 兜底）、**模糊测试**（`FuzzVVRJudge` / `FuzzCollectorsPipe`，针对 Veritas 文本输出解析）。
+测试体系包含：单元测试、`-race` 数据竞争检测、**goleak goroutine 泄漏检测**（daemon/config/push/collector 四个包用 `TestMain` 兜底）、**模糊测试**（`FuzzVVRJudge` / `FuzzCollectorsPipe`，针对 Veritas 文本输出解析）、**端到端契约测试**（假 NMS + 真 Pusher，断言 payload 字段与兼容契约逐字一致）和**生命周期测试**（启动即首轮、SIGTERM 优雅退出、锁释放、panic 隔离）。
 
 `.golangci.yml` 显式固定启用的 linter 集合，避免新版本默认规则变动导致"昨天绿今天红"。gosec 的 G204/G304/G301/G302/G306/G404/G702 被定向排除——这个 daemon 的职责就是执行运维配置的绝对路径和拷贝文件，这类规则在此语境下是噪声而非发现，理由写在配置注释里。
 
