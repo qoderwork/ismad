@@ -11,14 +11,16 @@ concurrency:
 
 env:
   GOLANGCI_VERSION: v2.15.0
-  GOVULNCHECK_VERSION: v1.1.4
+  GOVULNCHECK_VERSION: v1.10.0
   # Several standard-library CVEs are fixed only at 1.27.4. Pin the patch
   # level explicitly instead of relying on go.mod's minimum.
   GO_VERSION: "1.27.4"
 
 jobs:
-  # Fast feedback: format, vet, dependency drift and unit tests.
-  test:
+  # Separate jobs (not steps inside `test`) so a formatting or type error is
+  # identifiable at a glance from the checks list instead of buried in test
+  # output. Both are seconds-cheap and run in parallel.
+  fmt:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,8 +36,27 @@ jobs:
             echo "gofmt needed on:"; echo "$unformatted"; exit 1
           fi
 
+  vet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
       - name: go vet
         run: go vet ./...
+
+  # Race detector plus dependency-drift check.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
 
       - name: go mod tidy is a no-op
         run: |

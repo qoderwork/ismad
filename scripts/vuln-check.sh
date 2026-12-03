@@ -11,7 +11,7 @@
 set -euo pipefail
 
 MIN_GO="1.27.4"
-GOVULNCHECK_VERSION="v1.1.4"
+GOVULNCHECK_VERSION="v1.10.0"
 
 current=$(go env GOVERSION 2>/dev/null | sed 's/^go//')
 # Strip pre-release suffixes (1.28rc1 -> 1.28) before comparing.

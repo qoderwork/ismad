@@ -20,5 +20,16 @@ func TestMain(m *testing.M) {
 		// bounded per writer (logx closes the old writer before replacing it
 		// on a path change), not a per-cycle leak.
 		goleak.IgnoreAnyFunction("gopkg.in/natefinch/lumberjack%2ev2.(*Logger).millRun"),
+		// signal.NotifyContext (used by Run) installs a process-wide handler
+		// goroutine that lives until exit. It only appears on Unix: Windows
+		// uses a different signal implementation, which is why this was
+		// green locally but red in CI.
+		goleak.IgnoreTopFunction("os/signal.loop"),
+		// The end-to-end tests drive a real Pusher against httptest, so
+		// net/http connection goroutines can still be unwinding at test end.
+		// Same set the push package ignores.
+		goleak.IgnoreAnyFunction("net/http.(*persistConn).readLoop"),
+		goleak.IgnoreAnyFunction("net/http.(*persistConn).writeLoop"),
+		goleak.IgnoreTopFunction("internal/poll.runtime_pollWait"),
 	)
 }

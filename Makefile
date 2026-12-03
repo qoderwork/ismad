@@ -13,7 +13,7 @@ COVER_FILE := coverage.out
 COVER_MIN ?= 45
 
 GOLANGCI_VERSION := v2.15.0
-GOVULNCHECK_VERSION := v1.1.4
+GOVULNCHECK_VERSION := v1.10.0
 
 # Build provenance injected via -ldflags. Falls back to dev/none/unknown
 # outside a git checkout so `go build` alone still works.

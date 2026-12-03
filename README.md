@@ -48,13 +48,13 @@ make help           # 列出所有目标
 | `lint` | golangci-lint **v2.15.0**（v2.12.x 在 Go 1.27 上 buildir panic），启用 depguard 守住包分层 |
 | `docs` | 中英 README 结构对齐（标题层级、代码块、表格数）+ 相对链接有效性 |
 | `deps` | `go mod tidy` 必须是幂等的（跑一遍不改变 go.mod/go.sum） |
-| `vuln` | govulncheck v1.1.4；**要求 Go ≥ 1.27.4**，低于该版本会跳过并告警（漏洞在标准库里，改代码解决不了） |
+| `vuln` | govulncheck v1.10.0；**要求 Go ≥ 1.27.4**，低于该版本会跳过并告警（漏洞在标准库里，改代码解决不了） |
 | `licenses` | go-licenses 检查所有依赖，拦截 GPL/AGPL/SSPL 等传染性协议，输出 CSV 清单 |
 | `test-race` | `go test -race`；Windows 开发机需 `CGO_CFLAGS="-O2 -g" CGO_LDFLAGS="-lsynchronization"`（Makefile 已内置） |
 | `cover-check` | 总覆盖率不得低于 **45%**（`scripts/coverage-gate.sh`，当前 51.4%） |
 | `build` | 静态二进制，`-trimpath -s -w` 并注入 version/commit/buildDate |
 
-CI 见 `.github/workflows/ci.yml`，七个 job：test（race+deps）/ vuln / fuzz / coverage / lint / docs / licenses+sbom，外加 build（amd64+arm64，含 `verify-build.sh` 校验静态链接、符号剥离与版本注入）。
+CI 见 `.github/workflows/ci.yml`，共十个 job：**fmt / vet**（独立成 job，格式或类型错误在检查列表里一眼可见，不必翻测试日志）/ test（race+deps）/ vuln / fuzz / coverage / lint / docs / licenses+sbom / build（amd64+arm64，含 `verify-build.sh` 校验静态链接、符号剥离与版本注入）。
 
 ### 工具链要求
 

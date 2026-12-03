@@ -28,3 +28,6 @@ scripts/install_remote.py
 scripts/reinstall_remote.py
 scripts/check_reload.py
 scripts/verify*.py
+
+# Local CI failure dumps
+/error.txt

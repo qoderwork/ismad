@@ -50,13 +50,13 @@ Gate details:
 | `lint` | golangci-lint **v2.15.0** (v2.12.x panics on Go 1.27 buildir) with depguard enforcing package layering |
 | `docs` | zh/en README structure parity (heading levels, code blocks, tables) plus relative-link validity |
 | `deps` | `go mod tidy` must be idempotent (running it changes nothing) |
-| `vuln` | govulncheck v1.1.4; **requires Go ≥ 1.27.4** — below that the scan is skipped with a warning (the CVEs are in the standard library, not fixable in code) |
+| `vuln` | govulncheck v1.10.0; **requires Go ≥ 1.27.4** — below that the scan is skipped with a warning (the CVEs are in the standard library, not fixable in code) |
 | `licenses` | go-licenses validates every dependency and blocks GPL/AGPL/SSPL-style copyleft; emits a CSV inventory |
 | `test-race` | `go test -race`; Windows dev boxes need `CGO_CFLAGS="-O2 -g" CGO_LDFLAGS="-lsynchronization"` (baked into the Makefile) |
 | `cover-check` | Total coverage must stay at or above **45%** (`scripts/coverage-gate.sh`, currently 51.4%) |
 | `build` | Static binary with `-trimpath -s -w` and injected version/commit/buildDate |
 
-CI lives in `.github/workflows/ci.yml` with seven jobs: test (race+deps) / vuln / fuzz / coverage / lint / docs / licenses+sbom, plus build (amd64+arm64, including `verify-build.sh` to assert static linking, stripped symbols and injected metadata).
+CI lives in `.github/workflows/ci.yml` with ten jobs: **fmt / vet** (each its own job so a formatting or type error is visible in the checks list rather than buried in test output) / test (race+deps) / vuln / fuzz / coverage / lint / docs / licenses+sbom / build (amd64+arm64, including `verify-build.sh` to assert static linking, stripped symbols and injected metadata).
 
 ### Toolchain requirement
 

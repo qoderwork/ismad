@@ -118,21 +118,36 @@ func TestRunReleasesLockOnExit(t *testing.T) {
 }
 
 // TestRunRefusesSecondInstance verifies the single-instance guard.
+//
+// Shutdown order is explicit rather than delegated to defer LIFO: the first
+// daemon must stop before its directory is removed, otherwise it keeps writing
+// logs into a deleted path.
 func TestRunRefusesSecondInstance(t *testing.T) {
 	first, dir, cleanupFirst := newTestDaemon(t, 50*time.Millisecond)
-	defer cleanupFirst()
 
 	ctx1, cancel1 := context.WithCancel(context.Background())
-	defer cancel1()
-	go func() { _ = first.Run(ctx1) }()
-	time.Sleep(250 * time.Millisecond)
+	done := make(chan struct{})
+	go func() {
+		_ = first.Run(ctx1)
+		close(done)
+	}()
+	time.Sleep(250 * time.Millisecond) // let the first instance take the lock
 
 	second, cleanupSecond := newTestDaemonIn(t, dir, 50*time.Millisecond)
-	defer cleanupSecond()
 	err := second.Run(context.Background())
+	cleanupSecond()
+
 	if err == nil {
 		t.Fatal("second instance should be rejected while the first holds the lock")
 	}
+
+	cancel1()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first instance did not shut down")
+	}
+	cleanupFirst()
 }
 
 // TestCyclePanicIsRecovered proves one collector panicking cannot take the
