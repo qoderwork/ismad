@@ -73,6 +73,24 @@ jobs:
           set -o pipefail
           go test -race -v -timeout 10m ./... 2>&1 | tee /tmp/test.log
 
+      # Copying long logs out of the web UI loses chunks, so print the
+      # verdict explicitly: which packages failed and why.
+      # Long logs lose chunks when copied out of the web UI. A step summary is
+      # rendered at the top of the job page and cannot be truncated away.
+      - name: Failure summary
+        if: failure()
+        run: |
+          {
+            echo "## test: failing packages"
+            echo '```'
+            grep -E '^FAIL\s' /tmp/test.log || echo "(no package-level FAIL line recorded)"
+            echo '```'
+            echo "## test: failed tests / leak reports"
+            echo '```'
+            grep -E '^\s*--- FAIL|^GOLEAK|^===== ' /tmp/test.log || echo "(none recorded)"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Upload test log
         if: always()
         uses: actions/upload-artifact@v4
@@ -125,6 +143,20 @@ jobs:
         run: |
           set -o pipefail
           go test -v -coverprofile=coverage.out ./... 2>&1 | tee /tmp/coverage.log
+
+      - name: Failure summary
+        if: failure()
+        run: |
+          {
+            echo "## coverage: failing packages"
+            echo '```'
+            grep -E '^FAIL\s' /tmp/coverage.log || echo "(no package-level FAIL line recorded)"
+            echo '```'
+            echo "## coverage: failed tests / leak reports"
+            echo '```'
+            grep -E '^\s*--- FAIL|^GOLEAK|^===== ' /tmp/coverage.log || echo "(none recorded)"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage log
         if: always()

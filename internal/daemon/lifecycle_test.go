@@ -62,19 +62,15 @@ func newTestDaemonIn(t *testing.T, dir, logName string, interval time.Duration) 
 		t.Fatalf("test config invalid: %v", err)
 	}
 	store := config.NewStore("test.yaml", cfg)
-	lg, err := logx.New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Silenced logger: these tests run the real cycle loop, and the panic
+	// test intentionally provokes a full stack trace per collector. A real
+	// logger turns that into hundreds of lines that bury the test verdict.
 	d := &Daemon{
 		store:     store,
-		log:       lg,
+		log:       logx.NewNop(),
 		newRunner: func(*config.Config) collector.Runner { return fakeRunner{} },
 	}
-	return d, func() {
-		_ = lg.Close()
-		time.Sleep(30 * time.Millisecond)
-	}
+	return d, func() {}
 }
 
 // TestRunStartsAndStopsCleanly proves Run performs an immediate first cycle,

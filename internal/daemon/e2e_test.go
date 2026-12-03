@@ -127,11 +127,7 @@ func TestEndToEndPayloadContract(t *testing.T) {
 	}
 
 	store := config.NewStore("test.yaml", cfg)
-	lg, err := logx.New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = lg.Close() }()
+	lg := logx.NewNop()
 
 	d := &Daemon{
 		store:     store,
@@ -232,11 +228,7 @@ func TestEndToEndRetryThenSuccess(t *testing.T) {
 	cfg.Collect.Volumes = nil
 
 	store := config.NewStore("test.yaml", cfg)
-	lg, err := logx.New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = lg.Close() }()
+	lg := logx.NewNop()
 
 	d := &Daemon{
 		store:     store,
