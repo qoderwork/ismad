@@ -39,18 +39,25 @@ func leakOptions() []goleak.Option {
 
 // TestMain turns goroutine leaks into test failures.
 //
-// Implemented by hand rather than with goleak.VerifyTestMain for two reasons
-// learned the hard way:
+// Implemented by hand rather than with goleak.VerifyTestMain for two reasons:
 //
-//  1. A loaded CI runner unwinds the last goroutines noticeably later than a
-//     fast developer machine, so judging leaks immediately after m.Run()
-//     produced a red build that never reproduced locally (20 sequential runs
-//     on 2 CPUs with -race). A short grace period removes that sensitivity.
-//  2. When goleak reports, the message must survive CI log capture, so it is
-//     written to stdout and stderr both.
+//  1. A short grace period can be applied before judging leaks. Goroutine
+//     teardown is not synchronous with the test function returning, and on a
+//     loaded machine the gap widens.
+//  2. The report is written to stdout and stderr both, so it survives CI log
+//     handling either way.
+//
+// Be aware of the history: this shape was introduced while chasing a red CI
+// build that turned out to be a permissions problem in an unrelated test
+// (mkdir /var/log/ismad as a non-root runner). Neither the grace period nor
+// the dual-stream output was the fix — the fix was pointing that test at
+// t.TempDir(). Everything here is defensive hardening, not a cure for a
+// diagnosed leak.
 func TestMain(m *testing.M) {
 	code := m.Run()
 	if code == 0 {
+		// Defensive only: gives a slow machine time to unwind, so an
+		// unrelated goroutine cannot make a passing test look leaky.
 		time.Sleep(200 * time.Millisecond)
 		if err := goleak.Find(leakOptions()...); err != nil {
 			msg := fmt.Sprintf("\n========== GOLEAK FAILURE ==========\n%v\n", err)
