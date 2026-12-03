@@ -13,19 +13,25 @@ COVER_FILE := coverage.out
 COVER_MIN ?= 40
 
 GOLANGCI_VERSION := v2.15.0
+GOVULNCHECK_VERSION := v1.1.4
 
-.PHONY: all ci fmt vet lint docs test test-race cover cover-check bench build linux linux-arm64 clean help
+# Build provenance injected via -ldflags. Falls back to dev/none/unknown
+# outside a git checkout so `go build` alone still works.
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
+BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+LDFLAGS := -s -w \
+	-X main.version=$(VERSION) \
+	-X main.commit=$(COMMIT) \
+	-X main.buildDate=$(BUILD_DATE)
+
+.PHONY: all ci fmt vet lint docs deps vuln test test-race cover cover-check bench build linux linux-arm64 verify-build clean help
 
 all: ci
 
 ## ci: full gate — what must pass before a commit/merge
-ci: fmt vet lint docs test-race cover-check build
+ci: fmt vet lint docs deps vuln test-race cover-check build
 	@echo "== ci passed =="
-
-## docs: zh/en README parity + relative link check
-docs:
-	@echo "== docs parity =="
-	@python3 scripts/check-docs-parity.py
 
 fmt:
 	@echo "== gofmt =="
@@ -39,6 +45,27 @@ vet:
 lint:
 	@echo "== golangci-lint $(GOLANGCI_VERSION) =="
 	$(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION) run $(PKG)
+
+## docs: zh/en README parity + relative link check
+docs:
+	@echo "== docs parity =="
+	@python3 scripts/check-docs-parity.py
+
+## deps: go.mod/go.sum must already be tidy (tidy must not change anything)
+deps:
+	@echo "== go mod tidy check =="
+	@before=$$(cat go.mod go.sum | md5sum 2>/dev/null || cat go.mod go.sum | md5); \
+	$(GO) mod tidy; \
+	after=$$(cat go.mod go.sum | md5sum 2>/dev/null || cat go.mod go.sum | md5); \
+	if [ "$$before" != "$$after" ]; then \
+		echo "go.mod/go.sum were not tidy; 'go mod tidy' changed them. Commit the result."; \
+		git --no-pager diff --stat go.mod go.sum 2>/dev/null || true; \
+		exit 1; \
+	fi
+
+## vuln: call-chain-aware vulnerability scan (skips below Go 1.27.4)
+vuln:
+	@bash scripts/vuln-check.sh
 
 test:
 	@echo "== go test =="
@@ -62,16 +89,20 @@ bench:
 
 build:
 	@mkdir -p $(BUILD_DIR)
-	$(GO) build -trimpath -ldflags="-s -w" -o $(BUILD_DIR)/$(BIN) ./cmd/ismad
+	$(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(BUILD_DIR)/$(BIN) ./cmd/ismad
+
+## verify-build: binary must be static, stripped, and carry build metadata
+verify-build: build
+	@bash scripts/verify-build.sh $(BUILD_DIR)/$(BIN) "$(VERSION)"
 
 # Cross-compile the production binary for RHEL x86_64.
 linux:
 	@mkdir -p $(BUILD_DIR)
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="-s -w" -o $(BUILD_DIR)/$(BIN)-linux-amd64 ./cmd/ismad
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(BUILD_DIR)/$(BIN)-linux-amd64 ./cmd/ismad
 
 linux-arm64:
 	@mkdir -p $(BUILD_DIR)
-	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="-s -w" -o $(BUILD_DIR)/$(BIN)-linux-arm64 ./cmd/ismad
+	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(BUILD_DIR)/$(BIN)-linux-arm64 ./cmd/ismad
 
 clean:
 	rm -rf $(BUILD_DIR) $(COVER_FILE)

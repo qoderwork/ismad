@@ -31,9 +31,10 @@ NMS on a fixed interval.
 ## Build and quality gates
 
 ```bash
-make ci             # one shot: fmt → vet → lint → test-race → cover-check → build
+make ci             # one shot: fmt → vet → lint → docs → deps → vuln → test-race → cover-check → build
 make linux          # build/ismad-linux-amd64 (static, CGO_ENABLED=0)
 make linux-arm64    # build/ismad-linux-arm64
+make vuln           # govulncheck call-chain vulnerability scan
 make cover          # coverage report + HTML entry point
 make help           # list all targets
 ```
@@ -44,13 +45,31 @@ Gate details:
 |---|---|
 | `fmt` | `gofmt -l` must be empty |
 | `vet` | `go vet ./...` |
-| `lint` | golangci-lint **v2.15.0** (v2.12.x panics on Go 1.27 buildir) |
+| `lint` | golangci-lint **v2.15.0** (v2.12.x panics on Go 1.27 buildir) with depguard enforcing package layering |
 | `docs` | zh/en README structure parity (heading levels, code blocks, tables) plus relative-link validity |
-| `test-race` | `go test -race`; on Windows dev boxes requires `CGO_CFLAGS="-O2 -g" CGO_LDFLAGS="-lsynchronization"` (baked into the Makefile) |
-| `cover-check` | Total coverage must stay at or above **40%** (`scripts/coverage-gate.sh`, currently 43.6%) |
-| `build` | Static binary |
+| `deps` | `go mod tidy` must be idempotent (running it changes nothing) |
+| `vuln` | govulncheck v1.1.4; **requires Go ≥ 1.27.4** — below that the scan is skipped with a warning (the CVEs are in the standard library, not fixable in code) |
+| `test-race` | `go test -race`; Windows dev boxes need `CGO_CFLAGS="-O2 -g" CGO_LDFLAGS="-lsynchronization"` (baked into the Makefile) |
+| `cover-check` | Total coverage must stay at or above **40%** (`scripts/coverage-gate.sh`, currently 44.6%) |
+| `build` | Static binary with `-trimpath -s -w` and injected version/commit/buildDate |
 
-CI lives in `.github/workflows/ci.yml` with four jobs: test (race) / coverage (gate) / lint / build (amd64+arm64 with a `version` smoke test).
+CI lives in `.github/workflows/ci.yml` with six jobs: test (race+deps) / vuln / fuzz / coverage / lint / docs + build (amd64+arm64, including `verify-build.sh` to assert static linking, stripped symbols and injected metadata).
+
+### Toolchain requirement
+
+**Go 1.27.4 or newer.** Below that the standard library (net/http, crypto/tls,
+crypto/x509, net/textproto) carries known CVEs and govulncheck reports 10
+findings — these can only be cleared by upgrading the toolchain, not by
+changing code.
+
+The requirement is encoded as `go 1.27.4` in go.mod (not `go 1.27`): the former
+makes an older toolchain refuse to build, while the latter would still admit
+1.27.0–1.27.3, which carry the unfixed CVEs. CI pins `GO_VERSION: 1.27.4`.
+
+The test suite covers: unit tests, `-race` data-race detection, **goleak
+goroutine-leak detection** (`TestMain` in daemon/config/push/collector) and
+**fuzzing** (`FuzzVVRJudge` / `FuzzCollectorsPipe` against the VERITAS text
+output parsers).
 
 `.golangci.yml` pins the enabled linter set explicitly so a new release's
 default rules cannot turn yesterday's green build red. Seven gosec rules

@@ -16,11 +16,62 @@ linters:
     - errorlint
     - copyloopvar
     - durationcheck
+    - depguard
     - nilerr
     - unconvert
     - wastedassign
 
   settings:
+    # Layer guardrails. The stack is bottom-up:
+    #   config <- logx, xcmd, svc, selfcheck <- collector <- spool <- push <- daemon
+    # Each rule below prevents the layer underneath from importing the one
+    # above, which is the usual way a small daemon rots into a tangle.
+    depguard:
+      rules:
+        config-is-leaf:
+          files:
+            - "**/internal/config/*.go"
+          deny:
+            - pkg: "ismad/internal/"
+              desc: "internal/config is the bottom layer; it must not import any other internal package"
+        collector-deps:
+          files:
+            - "**/internal/collector/*.go"
+          deny:
+            - pkg: "ismad/internal/push"
+              desc: "collectors must not push; daemon owns delivery"
+            - pkg: "ismad/internal/spool"
+              desc: "collectors must not know about the spool"
+            - pkg: "ismad/internal/daemon"
+              desc: "collectors must not depend on orchestration"
+            - pkg: "ismad/internal/svc"
+              desc: "collectors must not depend on install logic"
+        xcmd-deps:
+          files:
+            - "**/internal/xcmd/*.go"
+          deny:
+            - pkg: "ismad/internal/collector"
+              desc: "xcmd is a low-level exec helper"
+            - pkg: "ismad/internal/push"
+              desc: "xcmd is a low-level exec helper"
+            - pkg: "ismad/internal/spool"
+              desc: "xcmd is a low-level exec helper"
+            - pkg: "ismad/internal/daemon"
+              desc: "xcmd is a low-level exec helper"
+        spool-deps:
+          files:
+            - "**/internal/spool/*.go"
+          deny:
+            - pkg: "ismad/internal/daemon"
+              desc: "spool is storage, not orchestration"
+            - pkg: "ismad/internal/svc"
+              desc: "spool is storage, not install logic"
+        no-internal-to-cmd:
+          files:
+            - "**/internal/**/*.go"
+          deny:
+            - pkg: "ismad/cmd/"
+              desc: "internal packages must never import the CLI"
     errcheck:
       # stdout/stderr writes and deferred Close are handled explicitly with
       # `_, _ =` / `_ =` in source; do not double-report them here.

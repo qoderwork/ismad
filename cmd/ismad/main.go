@@ -19,7 +19,17 @@ import (
 	"ismad/internal/svc"
 )
 
-const version = "1.0.0"
+// Build metadata. Overridden at link time:
+//
+//	go build -ldflags "-X main.version=1.2.3 -X main.commit=abc1234 -X main.buildDate=2026-12-03T10:00:00Z"
+//
+// Defaults keep `go run` and untagged builds working. version 子命令输出全部
+// 三项，运维据此确认"这个二进制是哪个提交、什么时候编的"。
+var (
+	version   = "dev"
+	commit    = "none"
+	buildDate = "unknown"
+)
 
 func main() {
 	if len(os.Args) < 2 {
@@ -45,7 +55,11 @@ func main() {
 	case "validate-config":
 		err = cmdValidate(args)
 	case "version":
+		// Keep the first line machine-parsable (make/CI greps it), with
+		// build provenance on subsequent lines for humans.
 		fmt.Printf("ismad %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+		fmt.Printf("commit:     %s\n", commit)
+		fmt.Printf("build date: %s\n", buildDate)
 	case "help", "-h", "--help":
 		usage()
 	default:
