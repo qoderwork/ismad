@@ -53,3 +53,28 @@ func TestWatchdogTooSlowNilSafe(t *testing.T) {
 		t.Fatal("inactive watchdog must report false")
 	}
 }
+
+// Regression: an operator can flip watchdog.enabled in the config and see a
+// successful "config reloaded" line while the heartbeat stays off, because the
+// watchdog is built once in Run and WatchdogSec lives in the unit. The reload
+// hook must surface that mismatch instead of staying silent.
+func TestWatchdogNeedsRestart(t *testing.T) {
+	cases := []struct {
+		name       string
+		w          *watchdog
+		configured bool
+		want       bool
+	}{
+		{"nil watchdog, enabled", nil, true, true},
+		{"nil watchdog, disabled", nil, false, false},
+		{"inactive, enabled", &watchdog{}, true, true},
+		{"inactive, disabled", &watchdog{}, false, false},
+		{"active, enabled", &watchdog{active: true}, true, false},
+		{"active, disabled", &watchdog{active: true}, false, true},
+	}
+	for _, tc := range cases {
+		if got := tc.w.needsRestart(tc.configured); got != tc.want {
+			t.Errorf("%s: needsRestart(%v) = %v, want %v", tc.name, tc.configured, got, tc.want)
+		}
+	}
+}

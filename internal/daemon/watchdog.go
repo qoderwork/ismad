@@ -61,6 +61,20 @@ func newWatchdog(cfg config.Watchdog, log *zap.Logger) (*watchdog, error) {
 	return w, nil
 }
 
+// isActive reports whether the heartbeat is actually running. Nil-safe: the
+// reload hook is registered before the watchdog is constructed.
+func (w *watchdog) isActive() bool {
+	return w != nil && w.active
+}
+
+// needsRestart reports whether the configured setting disagrees with the
+// running heartbeat. Only a restart (plus a regenerated unit) can reconcile
+// them, so the reload hook uses this to warn instead of silently ignoring the
+// change.
+func (w *watchdog) needsRestart(configured bool) bool {
+	return configured != w.isActive()
+}
+
 // ping reports a completed cycle. Cheap and non-blocking; errors are logged at
 // a reduced rate so a broken NOTIFY_SOCKET cannot flood the journal.
 func (w *watchdog) ping() {

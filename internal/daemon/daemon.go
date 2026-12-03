@@ -78,6 +78,17 @@ func (d *Daemon) Run(ctx context.Context) error {
 			zap.String("interval", c.General.Interval.String()),
 			zap.String("log_level", c.Log.Level),
 			zap.Bool("spool", c.Push.Spool.Enabled))
+
+		// The watchdog is constructed once in Run and its WatchdogSec lives in
+		// the systemd unit, so a hot reload can never turn it on or off.
+		// Without this warning an operator flips enabled: true, sees a
+		// successful "config reloaded" line, and believes the service is
+		// protected when it is not.
+		if d.watchdog.needsRestart(c.Watchdog.Enabled) {
+			d.log.L().Warn("watchdog.enabled changed but needs a service restart and a regenerated unit to take effect",
+				zap.Bool("configured", c.Watchdog.Enabled),
+				zap.Bool("active", d.watchdog.isActive()))
+		}
 	})
 
 	watchCtx, cancelWatch := context.WithCancel(ctx)
