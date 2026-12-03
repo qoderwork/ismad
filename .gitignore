@@ -31,3 +31,4 @@ scripts/verify*.py
 
 # Local CI failure dumps
 /error.txt
+/err1.txt

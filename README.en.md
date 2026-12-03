@@ -69,6 +69,11 @@ The requirement is encoded as `go 1.27.4` in go.mod (not `go 1.27`): the former
 makes an older toolchain refuse to build, while the latter would still admit
 1.27.0–1.27.3, which carry the unfixed CVEs. CI pins `GO_VERSION: 1.27.4`.
 
+**Problems that never reproduce on Windows** (signal implementation, goroutine
+teardown timing and file-handle semantics all differ from Linux):
+`make verify-linux` runs the full suite inside a `golang:1.27.4` container,
+matching the CI environment. Requires docker.
+
 The test suite covers: unit tests, `-race` data-race detection, **goleak
 goroutine-leak detection** (`TestMain` in daemon/config/push/collector),
 **fuzzing** (`FuzzVVRJudge` / `FuzzCollectorsPipe` against the VERITAS text

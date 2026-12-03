@@ -13,28 +13,45 @@ import (
 	"ismad/internal/xcmd"
 )
 
-// newTestDaemon builds a Daemon with a short interval and fake command output.
-// It manages its own temp dir because lumberjack's file handle on Windows can
-// outlive Close, which makes t.TempDir's cleanup fail the test.
-func newTestDaemon(t *testing.T, interval time.Duration) (*Daemon, string, func()) {
+// testDir creates an isolated directory whose removal is deferred to the end
+// of the test. Daemons are cleaned up (log closed) by their own cleanup funcs,
+// which run before t.Cleanup, so no instance is still writing when the
+// directory disappears.
+//
+// t.TempDir is deliberately not used: lumberjack's file handle on Windows can
+// outlive Close, and a failed RemoveAll would fail an otherwise passing test.
+func testDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "ismad-lifecycle-*")
+	dir, err := os.MkdirTemp("", "ismad-test-*")
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, cleanup := newTestDaemonIn(t, dir, interval)
+	t.Cleanup(func() {
+		// Best effort: a lingering handle must not fail the test.
+		_ = os.RemoveAll(dir)
+	})
+	return dir
+}
+
+// newTestDaemon builds a Daemon with its own directory.
+func newTestDaemon(t *testing.T, interval time.Duration) (*Daemon, string, func()) {
+	t.Helper()
+	dir := testDir(t)
+	d, cleanup := newTestDaemonIn(t, dir, "ismad.log", interval)
 	return d, dir, cleanup
 }
 
-// newTestDaemonIn is newTestDaemon against an existing directory, so two
-// instances can contend for the same single-instance lock.
-func newTestDaemonIn(t *testing.T, dir string, interval time.Duration) (*Daemon, func()) {
+// newTestDaemonIn builds a Daemon inside dir using its own log file, so two
+// instances can share a base directory (and thus contend for the lock) without
+// fighting over one log file. cleanup only closes the logger; the directory
+// belongs to testDir.
+func newTestDaemonIn(t *testing.T, dir, logName string, interval time.Duration) (*Daemon, func()) {
 	t.Helper()
 	cfg := config.Default()
 	cfg.General.BaseDir = dir
 	cfg.General.Interval = config.DurationOf(interval)
 	cfg.General.Hostname = "nms1"
-	cfg.Log.File.Path = filepath.Join(dir, "ismad.log")
+	cfg.Log.File.Path = filepath.Join(dir, logName)
 	cfg.Push.Enabled = false
 	cfg.Push.Spool.Enabled = false
 	cfg.Collect.Services = nil
@@ -56,9 +73,7 @@ func newTestDaemonIn(t *testing.T, dir string, interval time.Duration) (*Daemon,
 	}
 	return d, func() {
 		_ = lg.Close()
-		// Give lumberjack's mill a moment to drop the handle before removing.
 		time.Sleep(30 * time.Millisecond)
-		_ = os.RemoveAll(dir)
 	}
 }
 
@@ -100,7 +115,7 @@ func TestRunReleasesLockOnExit(t *testing.T) {
 	}
 	cleanupFirst()
 
-	second, cleanupSecond := newTestDaemonIn(t, dir, 50*time.Millisecond)
+	second, cleanupSecond := newTestDaemonIn(t, dir, "ismad2.log", 50*time.Millisecond)
 	defer cleanupSecond()
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	done2 := make(chan error, 1)
@@ -133,7 +148,7 @@ func TestRunRefusesSecondInstance(t *testing.T) {
 	}()
 	time.Sleep(250 * time.Millisecond) // let the first instance take the lock
 
-	second, cleanupSecond := newTestDaemonIn(t, dir, 50*time.Millisecond)
+	second, cleanupSecond := newTestDaemonIn(t, dir, "ismad2.log", 50*time.Millisecond)
 	err := second.Run(context.Background())
 	cleanupSecond()
 

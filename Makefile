@@ -14,6 +14,7 @@ COVER_MIN ?= 45
 
 GOLANGCI_VERSION := v2.15.0
 GOVULNCHECK_VERSION := v1.10.0
+GO_LINUX_VERSION := 1.27.4
 
 # Build provenance injected via -ldflags. Falls back to dev/none/unknown
 # outside a git checkout so `go build` alone still works.
@@ -25,7 +26,7 @@ LDFLAGS := -s -w \
 	-X main.commit=$(COMMIT) \
 	-X main.buildDate=$(BUILD_DATE)
 
-.PHONY: all ci fmt vet lint docs deps vuln licenses sbom test test-race cover cover-check bench build linux linux-arm64 verify-build clean help
+.PHONY: all ci fmt vet lint docs deps vuln licenses sbom test test-race cover cover-check bench build linux linux-arm64 verify-build verify-linux clean help
 
 all: ci
 
@@ -100,6 +101,15 @@ bench:
 build:
 	@mkdir -p $(BUILD_DIR)
 	$(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(BUILD_DIR)/$(BIN) ./cmd/ismad
+
+## verify-linux: run the whole suite in a Linux container (catches Unix-only
+## failures such as goroutine timing and signal handling that never reproduce
+## on a Windows dev box). Needs docker.
+verify-linux:
+	@echo "== full suite in golang:$(GO_LINUX_VERSION) =="
+	docker run --rm -v "$(CURDIR):/src" -w /src \
+		-e GOPROXY=$${GOPROXY:-https://proxy.golang.org,direct} \
+		golang:$(GO_LINUX_VERSION) go test -race -v -timeout 10m ./...
 
 ## verify-build: binary must be static, stripped, and carry build metadata
 verify-build: build

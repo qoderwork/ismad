@@ -66,8 +66,20 @@ jobs:
           diff -u go.mod.bak go.mod || { echo "go.mod was not tidy"; exit 1; }
           diff -u go.sum.bak go.sum || { echo "go.sum was not tidy"; exit 1; }
 
+      # -v and a saved log: the previous failure surfaced as a bare "FAIL"
+      # with no failing test name, which cost a full round-trip to diagnose.
       - name: Test with race detector
-        run: go test -race -timeout 10m ./...
+        run: |
+          set -o pipefail
+          go test -race -v -timeout 10m ./... 2>&1 | tee /tmp/test.log
+
+      - name: Upload test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-log
+          path: /tmp/test.log
+          if-no-files-found: warn
 
   # Call-chain-aware vulnerability scan. Runs on the newest patched toolchain
   # because most findings here are stdlib CVEs, not module CVEs.
@@ -110,10 +122,20 @@ jobs:
           cache: true
 
       - name: Coverage
-        run: go test -coverprofile=coverage.out ./...
+        run: |
+          set -o pipefail
+          go test -v -coverprofile=coverage.out ./... 2>&1 | tee /tmp/coverage.log
+
+      - name: Upload coverage log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-log
+          path: /tmp/coverage.log
+          if-no-files-found: warn
 
       - name: Coverage gate
-        run: bash scripts/coverage-gate.sh coverage.out "${COVER_MIN:-40}"
+        run: bash scripts/coverage-gate.sh coverage.out "${COVER_MIN:-45}"
 
       - name: Upload profile
         if: always()
