@@ -105,6 +105,15 @@ type Commands struct {
 	Vradmin   string `yaml:"vradmin"`
 	Vxprint   string `yaml:"vxprint"`
 	Systemctl string `yaml:"systemctl"`
+
+	// Vxstat and Iotop are not called by any collector. They are listed in the
+	// generated sudoers snippet so operators can run the usual read-only
+	// troubleshooting commands without hunting for the password, matching what
+	// existing InfoScale hosts already grant. They are deliberately excluded
+	// from the self-check's required-path list: iotop is not part of a default
+	// RHEL install, and a missing optional tool must not fail the check.
+	Vxstat string `yaml:"vxstat"`
+	Iotop  string `yaml:"iotop"`
 }
 
 type ServiceCheck struct {
@@ -206,6 +215,8 @@ func Default() *Config {
 				Vradmin:   "/usr/sbin/vradmin",
 				Vxprint:   "/usr/sbin/vxprint",
 				Systemctl: "/usr/bin/systemctl",
+				Vxstat:    "/usr/sbin/vxstat",
+				Iotop:     "/usr/bin/iotop",
 			},
 			Services: []ServiceCheck{
 				{Unit: "xprtld", Label: "xprtld"},

@@ -185,3 +185,20 @@ func TestRenderSudoersCommaSeparatesCommands(t *testing.T) {
 		}
 	}
 }
+
+// vxstat and iotop are granted for operator troubleshooting even though no
+// collector calls them; existing InfoScale hosts already allow both, and a
+// freshly generated snippet must not silently drop them.
+func TestRenderSudoersIncludesTroubleshootingTools(t *testing.T) {
+	var buf strings.Builder
+	cfg := config.Default()
+	if err := RenderSudoers(cfg, "nms", &buf); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	for _, want := range []string{"/usr/sbin/vxstat", "/usr/bin/iotop"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("sudoers snippet missing %s:/n%s", want, out)
+		}
+	}
+}

@@ -35,6 +35,9 @@ func RenderSudoers(cfg *config.Config, user string, w io.Writer) error {
 		cmds.Vradmin,
 		cmds.Vxprint,
 		cmds.Vxdisk,
+		// Operator troubleshooting only, not used by any collector.
+		cmds.Vxstat,
+		cmds.Iotop,
 	}
 	clean := make([]string, 0, len(paths))
 	seen := map[string]bool{}

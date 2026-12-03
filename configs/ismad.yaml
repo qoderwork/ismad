@@ -62,6 +62,10 @@ collect:
     vradmin: /usr/sbin/vradmin
     vxprint: /usr/sbin/vxprint
     systemctl: /usr/bin/systemctl
+    # Not used by any collector; granted in sudoers for operator
+    # troubleshooting only, and not required by `ismad check`.
+    vxstat: /usr/sbin/vxstat
+    iotop: /usr/bin/iotop
   # systemd service checks (label = componentName sent to NMS).
   services:
     - unit: xprtld

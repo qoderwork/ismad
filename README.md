@@ -24,7 +24,7 @@ Go 重写版 InfoScale 状态采集上报程序，替代 `report_infoscale_statu
 1. **Payload 字段**：`{"hostname","componentName","status","detail"}` —— 与旧脚本逐字一致（camelCase）。
 2. **status 值原样透传**：`active`/`failed`/`not_found`/`RUNNING`/`consistent, up-to-date` 等字符串不做规范化，NMS 侧告警规则依赖它们。
 3. **VVR 是唯一本地判定项**：KB 阈值 + SRL% 双阈值，输出 `consistent, behind (SRL: ...)` 格式与旧脚本一致。
-4. **命令绝对路径**：sudoers 白名单必须与配置中 `collect.commands.*` 完全一致。
+4. **命令绝对路径**：sudoers 白名单必须与配置中 `collect.commands.*` 对齐。生成的白名单除 collector 实际调用的命令外，还包含 `vxstat`/`iotop` 两个**运维排障用**命令（daemon 不调用，也不参与 `ismad check` 的必需路径校验，缺少不影响运行）。
 
 ## 构建与质量门禁
 

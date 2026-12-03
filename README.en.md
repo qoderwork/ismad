@@ -26,7 +26,7 @@ NMS on a fixed interval.
 1. **Payload fields**: `{"hostname","componentName","status","detail"}` — byte-for-byte compatible with the old script (camelCase).
 2. **Status values pass through verbatim**: `active`/`failed`/`not_found`/`RUNNING`/`consistent, up-to-date` are never normalized; NMS alert rules depend on them.
 3. **VVR is the only local decision**: KB threshold plus SRL% threshold, emitting `consistent, behind (SRL: ...)` exactly as the old script did.
-4. **Absolute command paths**: the sudoers whitelist must match `collect.commands.*` in the config exactly.
+4. **Absolute command paths**: the sudoers whitelist must line up with `collect.commands.*`. Besides the commands collectors actually invoke, the generated snippet also grants `vxstat` and `iotop` for **operator troubleshooting** — the daemon never calls them and they are not part of `ismad check`'s required paths, so a missing tool does not affect operation.
 
 ## Build and quality gates
 
