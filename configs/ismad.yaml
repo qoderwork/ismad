@@ -7,7 +7,7 @@
 
 general:
   # Full detection cycle interval. Every 30s by default (legacy cron was 1m).
-  interval: 30s
+  interval: 40s
   # Hostname reported to NMS. Empty = short form of os.Hostname().
   hostname: ""
   # Lock file, runtime state. Spool defaults to <base_dir>/spool.
@@ -37,14 +37,14 @@ push:
   spool:
     # false: only the latest state is retried in memory; restart loses it.
     # true:  failed reports are persisted and replayed after restart.
-    enabled: false
+    enabled: true
     dir: /var/lib/ismad/spool
     # Only spool files older than this are removed.
     retention: 7d
     # Hard cap on total spool bytes; oldest files are dropped first.
     max_bytes: 100MB
     # Replay speed (reports/sec). 0 = unlimited.
-    replay_rate: 50
+    replay_rate: 15
 
 collect:
   command_timeout: 5s
