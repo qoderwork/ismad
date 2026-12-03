@@ -62,7 +62,7 @@ CI 见 `.github/workflows/ci.yml`，共十个 job：**fmt / vet**（独立成 jo
 
 这个约束写进了 `go.mod` 的 `go 1.27.4`（不是 `go 1.27`）：前者会让旧工具链直接拒绝构建，后者会放过 1.27.0~1.27.3 这些仍带漏洞的版本。CI 固定 `GO_VERSION: 1.27.4`。
 
-**Windows 开发机上无法复现的问题**（信号实现、goroutine 退出时序、文件句柄语义都与 Linux 不同）：`make verify-linux` 会在 `golang:1.27.4` 容器里跑完整测试套件，等价于 CI 环境。需要本机有 docker。
+**Windows 开发机上无法复现的问题**（信号实现、goroutine 退出时序、文件句柄语义都与 Linux 不同）：`make verify-linux` 会在 `golang:1.27.4` 容器里跑完整测试套件。容器**以 uid 1000 非 root 运行**，因此也能发现「测试写了 `/var/log`、`/var/lib` 之类系统路径」的权限问题——这类问题在 Windows 上会变成 `C://var//log`（管理员可建），在 root 容器里也能通过，只在 CI 的普通用户下才暴露。需要本机有 docker。
 
 测试体系包含：单元测试、`-race` 数据竞争检测、**goleak goroutine 泄漏检测**（daemon/config/push/collector 四个包用 `TestMain` 兜底）、**模糊测试**（`FuzzVVRJudge` / `FuzzCollectorsPipe`，针对 Veritas 文本输出解析）、**端到端契约测试**（假 NMS + 真 Pusher，断言 payload 字段与兼容契约逐字一致）和**生命周期测试**（启动即首轮、SIGTERM 优雅退出、锁释放、panic 隔离）。
 

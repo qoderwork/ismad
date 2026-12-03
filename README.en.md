@@ -71,8 +71,11 @@ makes an older toolchain refuse to build, while the latter would still admit
 
 **Problems that never reproduce on Windows** (signal implementation, goroutine
 teardown timing and file-handle semantics all differ from Linux):
-`make verify-linux` runs the full suite inside a `golang:1.27.4` container,
-matching the CI environment. Requires docker.
+`make verify-linux` runs the full suite inside a `golang:1.27.4` container.
+The container runs as **uid 1000, not root**, so it also catches tests that
+write to system paths like `/var/log` or `/var/lib` — on Windows those become
+`C://var//log` (creatable by an administrator) and as root they succeed, so the
+permission error only shows up under a normal CI user. Requires docker.
 
 The test suite covers: unit tests, `-race` data-race detection, **goleak
 goroutine-leak detection** (`TestMain` in daemon/config/push/collector),

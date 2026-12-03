@@ -102,13 +102,19 @@ build:
 	@mkdir -p $(BUILD_DIR)
 	$(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(BUILD_DIR)/$(BIN) ./cmd/ismad
 
-## verify-linux: run the whole suite in a Linux container (catches Unix-only
-## failures such as goroutine timing and signal handling that never reproduce
-## on a Windows dev box). Needs docker.
+## verify-linux: run the whole suite in a Linux container as a NON-ROOT user.
+##
+## Two things only reproduce here, never on a Windows dev box:
+##   - Unix-only behaviour (signal handling, goroutine teardown timing)
+##   - permission errors on system paths (/var/log, /var/lib): the container
+##     runs as uid 1000 like a CI runner, so a test that writes outside its
+##     temp dir fails here instead of silently passing as root.
 verify-linux:
-	@echo "== full suite in golang:$(GO_LINUX_VERSION) =="
-	docker run --rm -v "$(CURDIR):/src" -w /src \
+	@echo "== full suite in golang:$(GO_LINUX_VERSION) as uid 1000 =="
+	docker run --rm --user 1000:1000 --cpus=2 \
+		-e HOME=/tmp -e GOCACHE=/tmp/gocache -e GOMODCACHE=/tmp/gomod -e GOPATH=/tmp/gopath \
 		-e GOPROXY=$${GOPROXY:-https://proxy.golang.org,direct} \
+		-v "$(CURDIR):/src" -w /src \
 		golang:$(GO_LINUX_VERSION) go test -race -v -timeout 10m ./...
 
 ## verify-build: binary must be static, stripped, and carry build metadata

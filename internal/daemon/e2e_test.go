@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -108,6 +109,10 @@ func TestEndToEndPayloadContract(t *testing.T) {
 	defer srv.Close()
 
 	cfg := config.Default()
+	// Never touch a real system path: config.Default() points the log file at
+	// /var/log/ismad, which an unprivileged CI runner cannot create. That is
+	// exactly what broke the build before this was fixed.
+	cfg.Log.File.Path = filepath.Join(t.TempDir(), "ismad.log")
 	cfg.NMS.URL = srv.URL
 	cfg.NMS.Timeout = config.DurationOf(5 * time.Second)
 	// More than one attempt: a CI runner can transiently refuse a connection,
@@ -215,6 +220,10 @@ func TestEndToEndRetryThenSuccess(t *testing.T) {
 	defer srv.Close()
 
 	cfg := config.Default()
+	// Never touch a real system path: config.Default() points the log file at
+	// /var/log/ismad, which an unprivileged CI runner cannot create. That is
+	// exactly what broke the build before this was fixed.
+	cfg.Log.File.Path = filepath.Join(t.TempDir(), "ismad.log")
 	cfg.NMS.URL = srv.URL
 	cfg.NMS.Timeout = config.DurationOf(5 * time.Second)
 	cfg.Push.Retry.MaxAttempts = 5
