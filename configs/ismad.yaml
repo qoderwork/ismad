@@ -36,7 +36,11 @@ push:
     jitter: 0.2
   spool:
     # false: only the latest state is retried in memory; restart loses it.
-    # true:  failed reports are persisted and replayed after restart.
+    # true:  failed reports are persisted to disk and replayed both at startup
+    #        and as soon as the NMS becomes reachable again. Replay sends the
+    #        newest entry per component: the NMS keeps one current status per
+    #        component and only alarms on change, so stale history would fire
+    #        alarms for conditions that ended long ago.
     enabled: true
     dir: /var/lib/ismad/spool
     # Only spool files older than this are removed.

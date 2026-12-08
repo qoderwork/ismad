@@ -260,6 +260,8 @@ func (s *Spool) dropLines(drop map[string]map[int]bool) {
 	if len(drop) == 0 {
 		return
 	}
+	// No special casing for the file appended to today: Append and dropLines
+	// both hold s.mu, so a rewrite can never race an in-flight append.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for path, lines := range drop {
@@ -277,6 +279,19 @@ func (s *Spool) dropLines(drop map[string]map[int]bool) {
 			}
 		}
 		_ = f.Close()
+
+		// Every line was superseded by a newer one. Remove the file instead of
+		// leaving a 0-byte husk: the husk makes Stats report phantom files and
+		// leads operators to think data was corrupted when it was only stale.
+		if len(keep) == 0 {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				s.log.Warn("spool remove emptied file failed", zap.String("path", path), zap.Error(err))
+			} else {
+				s.log.Info("spool emptied file removed", zap.String("path", path))
+			}
+			continue
+		}
+
 		tmp := path + ".tmp"
 		out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 		if err != nil {
@@ -305,6 +320,11 @@ func (s *Spool) Stats() (files int, bytes int64, err error) {
 	for _, p := range matches {
 		info, err := os.Stat(p)
 		if err != nil {
+			continue
+		}
+		// A 0-byte file holds nothing to replay and is scheduled for removal;
+		// counting it would make `stats` report files that carry no data.
+		if info.Size() == 0 {
 			continue
 		}
 		files++

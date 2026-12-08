@@ -116,9 +116,9 @@ func buildClient(tlsCfg config.TLS, timeout time.Duration) (*http.Client, error)
 	}, nil
 }
 
-// SendOnce sends a single report with retries. On final failure the report is
-// handed to the spool if enabled.
-func (p *Pusher) SendOnce(ctx context.Context, r collector.Report) error {
+// send pushes a single report with retries and never touches the spool. It is
+// the primitive both SendOnce and Replay build on.
+func (p *Pusher) send(ctx context.Context, r collector.Report) error {
 	cfg := p.store.Load() // current snapshot
 	if !cfg.Push.Enabled {
 		return nil
@@ -192,10 +192,20 @@ func (p *Pusher) SendOnce(ctx context.Context, r collector.Report) error {
 			return "(disabled by push.log_payload)"
 		}()),
 	)
-	if p.spool != nil {
+	return lastErr
+}
+
+// SendOnce sends a single report with retries. On final failure the report is
+// handed to the spool if enabled.
+//
+// Replay deliberately does not use this: replaying an entry that fails again
+// would append a second copy of it, doubling the spool on every attempt.
+func (p *Pusher) SendOnce(ctx context.Context, r collector.Report) error {
+	err := p.send(ctx, r)
+	if err != nil && p.spool != nil {
 		p.spool.Append(r)
 	}
-	return lastErr
+	return err
 }
 
 func (p *Pusher) post(ctx context.Context, cli *http.Client, url string, body []byte) (int, error) {
@@ -261,7 +271,7 @@ func (p *Pusher) Replay(ctx context.Context) error {
 		return nil
 	}
 	p.log.Info("spool replay started")
-	if err := p.spool.Replay(ctx, p.SendOnce); err != nil {
+	if err := p.spool.Replay(ctx, p.send); err != nil {
 		return fmt.Errorf("spool replay: %w", err)
 	}
 	p.log.Info("spool replay finished")

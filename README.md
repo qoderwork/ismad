@@ -13,7 +13,7 @@ Go 重写版 InfoScale 状态采集上报程序，替代 `report_infoscale_statu
 | 提权 | 显式 `sudo /usr/local/bin/ismad install/uninstall`；程序检测 `geteuid()!=0` 直接拒绝 |
 | sudoers | 程序**不写**；`ismad sudoers --user <u>` 只打印片段，运维自行审核安装 |
 | 配置热重载 | fsnotify + SIGHUP 双通道，`atomic.Pointer` 不可变快照，校验失败保留旧配置 |
-| 历史保留 | `push.spool.enabled` 默认 false（只推最新）；开启后按天 JSONL，支持 retention/max_bytes/replay_rate |
+| 历史保留 | `push.spool.enabled` 默认 false（只推最新）；开启后按天 JSONL，支持 retention/max_bytes/replay_rate。**推送恢复时会自动补发**最新状态，无需重启 |
 | 日志 | zap + lumberjack，`internal/logx` 包一层；级别与轮转参数热重载 |
 | 推送重试 | 指数退避 + **对称**抖动 `base*(1±jitter)`，clamp 到 [0, max]，避免上限惊群 |
 | 并发 | 固定 worker pool；每个 collector 独立 recover，单路 panic 不影响全局 |

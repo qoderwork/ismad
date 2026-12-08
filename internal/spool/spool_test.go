@@ -235,3 +235,75 @@ func TestStats(t *testing.T) {
 		t.Fatalf("unexpected stats: files=%d bytes=%d", files, bytes)
 	}
 }
+
+// Regression: a file whose every line was superseded must be removed, not
+// rewritten to 0 bytes. The husk made Stats report phantom files and led an
+// operator to believe the spool had been corrupted when the entries were only
+// stale (observed on a production host after lowering retention 7d -> 3d).
+func TestReplayRemovesEmptiedFile(t *testing.T) {
+	dir := t.TempDir()
+	s, err := New(testCfg(dir), zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two files, both inside the retention window: the older one holds only
+	// superseded lines, the newer one holds the entry that survives.
+	now := time.Now().UTC()
+	oldDay := now.AddDate(0, 0, -2).Format("2006-01-02")
+	newDay := now.AddDate(0, 0, -1).Format("2006-01-02")
+	old := filepath.Join(dir, oldDay+".jsonl")
+	newer := filepath.Join(dir, newDay+".jsonl")
+	if err := os.WriteFile(old, []byte(
+		`{"time":"`+oldDay+`T00:00:00Z","report":{"hostname":"nms1","componentName":"node","status":"RUNNING"}}`+"\n"+
+			`{"time":"`+oldDay+`T00:01:00Z","report":{"hostname":"nms1","componentName":"node","status":"FAILED"}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newer, []byte(
+		`{"time":"`+newDay+`T00:00:00Z","report":{"hostname":"nms1","componentName":"node","status":"RUNNING"}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Delivery fails, as it does during an outage: the newest entry must be
+	// kept, while the file that only holds superseded lines is removed rather
+	// than left as a 0-byte husk.
+	sendErr := errors.New("nms unreachable")
+	if err := s.Replay(context.Background(), func(context.Context, collector.Report) error {
+		return sendErr
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("fully superseded file must be removed, stat err = %v", err)
+	}
+	if info, err := os.Stat(newer); err != nil || info.Size() == 0 {
+		t.Fatalf("file holding the newest entry must survive with content: err=%v", err)
+	}
+}
+
+// Stats must not count 0-byte files: they carry no replayable data and are on
+// their way out, so counting them misreports queue depth.
+func TestStatsSkipsEmptyFiles(t *testing.T) {
+	dir := t.TempDir()
+	s, err := New(testCfg(dir), zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "2000-01-01.jsonl"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "2000-01-02.jsonl"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	files, bytes, err := s.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files != 1 {
+		t.Fatalf("empty file must not be counted: files = %d, want 1", files)
+	}
+	if bytes != 3 {
+		t.Fatalf("bytes = %d, want 3", bytes)
+	}
+}

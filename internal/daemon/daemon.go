@@ -34,6 +34,11 @@ type Daemon struct {
 	newRunner func(*config.Config) collector.Runner
 	// watchdog, when non-nil and active, is pinged after every completed cycle.
 	watchdog *watchdog
+	// lastFailed is the push-failure count of the previous cycle. It is only
+	// read to detect the moment the NMS becomes reachable again, which is when
+	// queued reports are worth replaying. Cycles run one at a time, so no
+	// synchronisation is needed.
+	lastFailed int
 }
 
 func New(store *config.Store, log *logx.Logger) *Daemon {
@@ -228,6 +233,29 @@ pushLoop:
 		zap.Duration("elapsed", time.Since(start)),
 		zap.Error(d.store.LastError()),
 	)
+
+	// Replay queued reports the moment the NMS becomes reachable again.
+	//
+	// Replay used to run only at startup, which meant a network outage that
+	// recovered while the daemon kept running was never compensated: the spool
+	// accumulated for days and only drained on the next restart — something no
+	// operator does just to flush a queue.
+	//
+	// The failure→success transition is the trigger, so a healthy daemon never
+	// pays the cost of scanning the spool. Replay pushes the freshest entry per
+	// component, which is what the NMS can actually consume: it keeps one
+	// current status per component and raises an alarm only when that status
+	// changes, so replaying stale history would fire bogus alarms for
+	// conditions that ended long ago.
+	prevFailed := d.lastFailed
+	d.lastFailed = failed
+	if cfg.Push.Spool.Enabled && prevFailed > 0 && failed == 0 && sent > 0 {
+		log.Info("nms reachable again; replaying queued reports",
+			zap.Int("previous_cycle_failed", prevFailed))
+		if err := pusher.Replay(ctx); err != nil {
+			log.Warn("spool replay failed", zap.Error(err))
+		}
+	}
 }
 
 // collectAll runs collectors through a bounded worker pool. Results are
