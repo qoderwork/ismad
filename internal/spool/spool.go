@@ -113,6 +113,17 @@ func (s *Spool) enforceLocked() {
 		if err != nil {
 			continue
 		}
+		// Empty husks: earlier versions rewrote a fully superseded file to zero
+		// bytes instead of deleting it. There is nothing to replay, and leaving
+		// them makes Stats count phantom files, so clear them out here.
+		if info.Size() == 0 {
+			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+				s.log.Warn("spool remove empty file failed", zap.String("path", p), zap.Error(err))
+			} else {
+				s.log.Info("spool empty file removed", zap.String("path", p))
+			}
+			continue
+		}
 		items = append(items, item{path: p, info: info, size: info.Size()})
 		total += info.Size()
 	}

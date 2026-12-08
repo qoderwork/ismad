@@ -307,3 +307,30 @@ func TestStatsSkipsEmptyFiles(t *testing.T) {
 		t.Fatalf("bytes = %d, want 3", bytes)
 	}
 }
+
+// Leftover 0-byte files from older versions must be swept up: they carry
+// nothing, but make Stats report phantom queue depth and look like corruption.
+func TestEnforceRemovesLeftoverEmptyFiles(t *testing.T) {
+	dir := t.TempDir()
+	s, err := New(testCfg(dir), zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(dir, time.Now().UTC().Format("2006-01-02")+"-old.jsonl")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s.Append(report("node", "RUNNING")) // any append triggers enforce
+
+	if _, err := os.Stat(empty); !os.IsNotExist(err) {
+		t.Fatalf("leftover 0-byte file must be removed, stat err = %v", err)
+	}
+	files, _, err := s.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files != 1 {
+		t.Fatalf("only today's file should remain, got %d", files)
+	}
+}
