@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# Least privilege: every job here only reads the repo. Fork code never gets
+# write access or secrets.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -16,14 +21,19 @@ env:
   # level explicitly instead of relying on go.mod's minimum.
   GO_VERSION: "1.27.4"
 
+# ubuntu-24.04 is pinned (not -latest) so an image rollout cannot silently
+# change the toolchain underneath the gate.
 jobs:
   # Separate jobs (not steps inside `test`) so a formatting or type error is
   # identifiable at a glance from the checks list instead of buried in test
   # output. Both are seconds-cheap and run in parallel.
   fmt:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -37,9 +47,12 @@ jobs:
           fi
 
   vet:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -50,9 +63,12 @@ jobs:
 
   # Race detector plus dependency-drift check.
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -102,9 +118,12 @@ jobs:
   # Call-chain-aware vulnerability scan. Runs on the newest patched toolchain
   # because most findings here are stdlib CVEs, not module CVEs.
   vuln:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -116,9 +135,12 @@ jobs:
   # Short fuzz run: parsers eat arbitrary command output, so a regression to
   # panic-on-malformed-input should be caught before merge.
   fuzz:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -131,9 +153,12 @@ jobs:
 
   # Separate job so a coverage regression is distinguishable from a test failure.
   coverage:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -178,9 +203,12 @@ jobs:
           if-no-files-found: ignore
 
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -193,9 +221,12 @@ jobs:
   # Bilingual README must stay structurally in sync; broken relative links
   # silently 404 on GitHub.
   docs:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
@@ -206,9 +237,12 @@ jobs:
   # Delivery compliance: no copyleft dependency may slip in, and the customer
   # gets a machine-readable component inventory + SBOM.
   licenses:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -230,12 +264,15 @@ jobs:
 
   # Production target is RHEL x86_64; arm64 is built to catch arch assumptions.
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
       matrix:
         arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
