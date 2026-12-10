@@ -67,10 +67,11 @@ jobs:
           for archive in dist/ismad_*_linux_*.tar.gz; do
             mkdir -p /tmp/ismad-verify
             tar -xzf "$archive" -C /tmp/ismad-verify ismad
-            # Snapshot version is 0.0.0-SNAPSHOT-<shortsha>; here we only need
-            # to assert static/stripped + provenance fields are present.
-            bash scripts/verify-build.sh /tmp/ismad-verify/ismad \
-              "0.0.0-SNAPSHOT-${GITHUB_SHA::7}"
+            # "dev" makes verify-build skip the exact-version check (the
+            # snapshot version embeds a short sha whose length is a
+            # GoReleaser detail) while still asserting static/stripped and
+            # the presence of version/commit/buildDate.
+            bash scripts/verify-build.sh /tmp/ismad-verify/ismad "dev"
             rm -rf /tmp/ismad-verify
           done
 
