@@ -1,0 +1,3 @@
+# RPM %post/%preun scripts are embedded verbatim from the working tree; a
+# CRLF checkout on Windows would make them fail under /bin/sh on the target.
+*.sh text eol=lf

@@ -38,7 +38,11 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # Budget: `make ci` (fmt/vet/lint/docs/deps/vuln/licenses/test-race/
+    # cover-check/build) + snapshot build + real publish build. The gate is
+    # the long pole — golangci-lint is compiled from source on a cold cache —
+    # so 45 was one slow module fetch away from a false red.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
@@ -136,11 +140,18 @@ jobs:
             rm -rf /tmp/ismad-verify
           done
 
+      # Informational, same reasoning as "Verify published artifacts": the
+      # Release is already published at this point, so a missing dist/ glob
+      # (e.g. archives switched from tar.gz to zip) must not turn a successful
+      # publish into a red workflow. `warn` keeps the signal without the alarm.
       - uses: actions/upload-artifact@v7
+        if: always()
+        continue-on-error: true
         with:
           name: ismad-release-${{ inputs.tag || github.ref_name }}
           path: |
             dist/*.tar.gz
+            dist/*.rpm
             dist/checksums.txt
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30

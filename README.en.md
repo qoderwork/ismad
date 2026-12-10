@@ -38,13 +38,13 @@ make vuln           # govulncheck call-chain vulnerability scan
 make licenses       # dependency license compliance (blocks GPL/AGPL) + inventory
 make sbom           # CycloneDX SBOM (delivery artifact)
 make cover          # coverage report + HTML entry point
-make package        # GoReleaser snapshot: dist/*.tar.gz + checksums.txt (no publish)
+make package        # GoReleaser snapshot: dist/*.tar.gz + *.rpm + checksums.txt (no publish)
 make release        # GoReleaser publish (creates the GitHub Release; needs GITHUB_TOKEN)
 make deploy HOST=root@192.168.1.110 [CONFIG=...] [CHECKSUM=dist/checksums.txt]
 make help           # list all targets
 ```
 
-**Release and deploy**: a `v*` tag triggers `.github/workflows/release.yml`: `goreleaser check` → `make ci` → snapshot pre-flight (`verify-build.sh` asserts static/stripped/version injection) → GoReleaser publish. The GitHub Release carries linux/amd64 and linux/arm64 `tar.gz` archives (binary + both READMEs + sample config) plus `checksums.txt` (`release.disable: false`); re-runs replace same-named assets, so publishing is idempotent. Tag updates (force push) emit no push event — re-run via `workflow_dispatch` with the tag.
+**Release and deploy**: a `v*` tag triggers `.github/workflows/release.yml`: `goreleaser check` → `make ci` → snapshot pre-flight (`verify-build.sh` asserts static/stripped/version injection) → GoReleaser publish. The GitHub Release carries linux/amd64 and linux/arm64 `tar.gz` archives (binary + both READMEs + sample config), two `rpm` packages (distribution carrier: binary only; `ismad install` still owns unit/config state), plus `checksums.txt` (`release.disable: false`); re-runs replace same-named assets, so publishing is idempotent. Tag updates (force push) emit no push event — re-run via `workflow_dispatch` with the tag.
 
 Deploy with `make deploy` (backed by `scripts/deploy.py`, needs python3 + paramiko locally):
 

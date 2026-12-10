@@ -212,6 +212,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # --new-from-rev needs the PR base commit to exist locally. The
+          # default shallow clone (depth 1) has no ancestors, so git diff fails
+          # with "bad revision". Full history is the only reliable fix: the
+          # base sha is not guaranteed to be reachable from the merge ref, and
+          # depth: 2 covers just one commit. This repo's history is small, so
+          # the extra fetch time is negligible compared to golangci-lint's own
+          # cold build.
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -221,7 +229,15 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: ${{ env.GOLANGCI_VERSION }}
-          args: ./...
+          # On a PR, only gate what the PR introduced, compared against the
+          # checked-out base revision (no API access needed, works on forks).
+          # On main there is no base to diff against, so scan everything —
+          # that full pass is what keeps the "new" baseline from drifting.
+          args: >-
+            ${{ github.event_name == 'pull_request'
+                && format('--new-from-rev={0}', github.event.pull_request.base.sha)
+                || '' }}
+            ./...
 
   # Bilingual README must stay structurally in sync; broken relative links
   # silently 404 on GitHub.
@@ -234,7 +250,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.x"
+          # Pinned, not "3.x": the runner image rolling forward would silently
+          # change the interpreter under a gate whose output must be stable.
+          python-version: "3.12"
 
       - name: README parity and links
         run: python3 scripts/check-docs-parity.py
