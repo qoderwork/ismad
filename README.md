@@ -37,12 +37,12 @@ make licenses       # 依赖许可证合规（拦截 GPL/AGPL）+ 第三方组�
 make sbom           # 生成 CycloneDX SBOM（交付物）
 make cover          # 覆盖率报告 + HTML 入口
 make package        # GoReleaser 快照：dist/*.tar.gz + checksums.txt（不发布）
-make release        # GoReleaser 正式产物（.goreleaser.yaml 关闭公开上传）
+make release        # GoReleaser 正式发布（创建 GitHub Release，需 GITHUB_TOKEN）
 make deploy HOST=root@192.168.1.110 [CONFIG=...] [CHECKSUM=dist/checksums.txt]
 make help           # 列出所有目标
 ```
 
-**发布与部署**：tag `v*` 触发 `.github/workflows/release.yml`：`goreleaser check` → `make ci` → GoReleaser 构建 → `verify-build.sh` 校验 → artifact 上传。`.goreleaser.yaml` 里 `release.disable: true`，**不会创建 GitHub Release**，只产出 linux/amd64、linux/arm64 两个 `tar.gz`（含二进制 + 中英 README + 样例配置）和 `checksums.txt`。
+**发布与部署**：tag `v*` 触发 `.github/workflows/release.yml`：`goreleaser check` → `make ci` → snapshot 预检（`verify-build.sh` 校验静态、去符号、版本注入）→ GoReleaser 发布。Release 资产为 linux/amd64、linux/arm64 两个 `tar.gz`（含二进制 + 中英 README + 样例配置）和 `checksums.txt`，挂在 GitHub Release 上（`release.disable: false`）；重复发布会自动替换同名资产，幂等。tag 更新（force push）不触发 push 事件，用 `workflow_dispatch` 指定 tag 重跑。
 
 部署用 `make deploy`（底层 `scripts/deploy.py`，需本机 python3 + paramiko）：
 

@@ -141,7 +141,7 @@ linux-arm64:
 package:
 	goreleaser release --snapshot --clean
 
-## release: tagged release artifacts (`.goreleaser.yaml` disables public upload)
+## release: GoReleaser publish — creates/updates the GitHub Release for the current tag
 release:
 	goreleaser release --clean
 

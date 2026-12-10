@@ -20,7 +20,10 @@ on:
         type: string
 
 concurrency:
-  group: release-${{ github.ref }}
+  # Keyed by tag, not github.ref: a workflow_dispatch run lives on
+  # refs/heads/main, which would otherwise form a different group than the
+  # same tag's push run and let two GoReleaser publishes race.
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -54,8 +57,9 @@ jobs:
           args: check
 
       # Reuse the existing quality gate before producing any release artifact.
-      # `make -n` first prints each command so a failure identifies the target
-      # without downloading logs (GitHub annotations only show exit code).
+      # The full `make` output is teed to the step log and /tmp/ci.log so a
+      # failure identifies the failing target without downloading logs
+      # (GitHub annotations only show exit code).
       - name: Quality gate
         run: |
           set -o pipefail
@@ -98,27 +102,32 @@ jobs:
 
       # Post-publish verification is informational only. By this point the
       # GitHub Release is already created and the assets uploaded; a
-      # cosmetic mismatch in local checksum paths must not mark the release
-      # workflow as failed. The real gate is the pre-publish snapshot check.
+      # mismatch here must not mark the release workflow as failed. The real
+      # gate is the pre-publish snapshot check. The embedded version IS
+      # asserted against the tag (v stripped) so a wrong-version binary
+      # surfaces here instead of on the deploy host.
       - name: Verify published artifacts
         continue-on-error: true
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          echo "Published: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}"
+          echo "Published: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${RELEASE_TAG}"
           if [ -f dist/checksums.txt ]; then
             (cd dist && sha256sum -c checksums.txt --ignore-missing) || true
           fi
+          want="${RELEASE_TAG#v}"
           for archive in dist/ismad_*_linux_*.tar.gz; do
             [ -f "$archive" ] || continue
             mkdir -p /tmp/ismad-verify
             tar -xzf "$archive" -C /tmp/ismad-verify ismad
-            bash scripts/verify-build.sh /tmp/ismad-verify/ismad "dev"
+            bash scripts/verify-build.sh /tmp/ismad-verify/ismad "$want"
             rm -rf /tmp/ismad-verify
           done
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ismad-release-${{ github.ref_name }}
+          name: ismad-release-${{ inputs.tag || github.ref_name }}
           path: |
             dist/*.tar.gz
             dist/checksums.txt
