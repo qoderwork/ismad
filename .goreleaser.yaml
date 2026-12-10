@@ -58,6 +58,10 @@ checksum:
 # Publish to GitHub Releases on a v* tag.
 release:
   disable: false
+  # Re-running a release (e.g. workflow_dispatch after a tag force-push) hits
+  # 422 already_exists on GitHub. GoReleaser then deletes the matching asset
+  # and retries the upload, making releases idempotent.
+  replace_existing_artifacts: true
 
 changelog:
   sort: asc
