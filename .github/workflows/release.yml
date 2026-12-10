@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # GoReleaser needs tags + full history for changelog
           # workflow_dispatch runs on a branch ref; check out the requested tag
@@ -50,13 +50,13 @@ jobs:
           # credential does not belong in .git/config.
           persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
 
       - name: GoReleaser check
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: ${{ env.GORELEASER_VERSION }}
@@ -74,7 +74,7 @@ jobs:
 
       # Pre-flight: snapshot build + binary invariants. No publish, no Release.
       - name: Pre-flight snapshot
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: ${{ env.GORELEASER_VERSION }}
@@ -103,7 +103,7 @@ jobs:
 
       # Real release: rebuild with the tag version and publish to GitHub.
       - name: Build and publish (GoReleaser)
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: ${{ env.GORELEASER_VERSION }}
@@ -136,10 +136,11 @@ jobs:
             rm -rf /tmp/ismad-verify
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ismad-release-${{ inputs.tag || github.ref_name }}
           path: |
             dist/*.tar.gz
             dist/checksums.txt
           if-no-files-found: error
+          retention-days: 30
