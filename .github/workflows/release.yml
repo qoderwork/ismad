@@ -43,8 +43,13 @@ jobs:
           args: check
 
       # Reuse the existing quality gate before producing any release artifact.
+      # `make -n` first prints each command so a failure identifies the target
+      # without downloading logs (GitHub annotations only show exit code).
       - name: Quality gate
-        run: make ci
+        run: |
+          set -o pipefail
+          make --no-print-directory ci 2>&1 | tee /tmp/ci.log
+          echo "ci passed" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Pre-flight: snapshot build + binary invariants. No publish, no Release.
       - name: Pre-flight snapshot

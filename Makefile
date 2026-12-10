@@ -3,9 +3,16 @@ BIN := ismad
 BUILD_DIR := build
 PKG := ./...
 
-# -race needs these flags on this Windows dev box; harmless on Linux.
+# -race needs libsynchronization on the Windows dev box (MinGW runtime); on
+# Linux that flag is FATAL — gcc fails with "cannot find -lsynchronization".
+# Detect the host OS instead of hardcoding the Windows workaround.
+ifeq ($(OS),Windows_NT)
 CGO_CFLAGS ?= -O2 -g
 CGO_LDFLAGS ?= -lsynchronization
+else
+CGO_CFLAGS ?=
+CGO_LDFLAGS ?=
+endif
 
 COVER_FILE := coverage.out
 # Current total is ~51%; gate sits below it so real regressions fail while
