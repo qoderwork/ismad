@@ -1,0 +1,8 @@
+# one host per line, user@host (root assumed when user omitted)
+# used by: make deploy HOSTS_FILE=scripts/hosts.txt
+#
+# copy to scripts/hosts.txt and fill in your cluster:
+root@192.168.1.110
+root@192.168.1.111
+root@192.168.21.110
+root@192.168.21.111

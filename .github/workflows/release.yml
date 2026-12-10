@@ -1,0 +1,100 @@
+name: release
+
+# Tagged release pipeline. Unlike `ci.yml` (push to main only), this runs on
+# `v*` tags and attaches the artifacts to a GitHub Release.
+#
+# Ordering matters: the quality gate and a snapshot build run BEFORE the real
+# GoReleaser publish, so a failing check never leaves a broken archive attached
+# to a release.
+on:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: "1.27.4"
+  GORELEASER_VERSION: "~> v2.18"
+
+permissions:
+  contents: write   # GoReleaser creates the GitHub Release and uploads assets
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # GoReleaser needs tags + full history for changelog
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: GoReleaser check
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: ${{ env.GORELEASER_VERSION }}
+          args: check
+
+      # Reuse the existing quality gate before producing any release artifact.
+      - name: Quality gate
+        run: make ci
+
+      # Pre-flight: snapshot build + binary invariants. No publish, no Release.
+      - name: Pre-flight snapshot
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: ${{ env.GORELEASER_VERSION }}
+          args: release --snapshot --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify snapshot binaries
+        run: |
+          set -euo pipefail
+          for archive in dist/ismad_*_linux_*.tar.gz; do
+            mkdir -p /tmp/ismad-verify
+            tar -xzf "$archive" -C /tmp/ismad-verify ismad
+            # Snapshot version is 0.0.0-SNAPSHOT-<shortsha>; here we only need
+            # to assert static/stripped + provenance fields are present.
+            bash scripts/verify-build.sh /tmp/ismad-verify/ismad \
+              "0.0.0-SNAPSHOT-${GITHUB_SHA::7}"
+            rm -rf /tmp/ismad-verify
+          done
+
+      # Real release: rebuild with the tag version and publish to GitHub.
+      - name: Build and publish (GoReleaser)
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: ${{ env.GORELEASER_VERSION }}
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Integrity check of exactly what was attached to the tag.
+      - name: Verify published artifacts
+        run: |
+          set -euo pipefail
+          sha256sum -c dist/checksums.txt --ignore-missing
+          for archive in dist/ismad_*_linux_*.tar.gz; do
+            mkdir -p /tmp/ismad-verify
+            tar -xzf "$archive" -C /tmp/ismad-verify ismad
+            bash scripts/verify-build.sh /tmp/ismad-verify/ismad "${GITHUB_REF_NAME#v}"
+            rm -rf /tmp/ismad-verify
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ismad-release-${{ github.ref_name }}
+          path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+          if-no-files-found: error

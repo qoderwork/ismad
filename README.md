@@ -36,8 +36,23 @@ make vuln           # govulncheck 调用链级漏洞扫描
 make licenses       # 依赖许可证合规（拦截 GPL/AGPL）+ 第三方组件清单
 make sbom           # 生成 CycloneDX SBOM（交付物）
 make cover          # 覆盖率报告 + HTML 入口
+make package        # GoReleaser 快照：dist/*.tar.gz + checksums.txt（不发布）
+make release        # GoReleaser 正式产物（.goreleaser.yaml 关闭公开上传）
+make deploy HOST=root@192.168.1.110 [CONFIG=...] [CHECKSUM=dist/checksums.txt]
 make help           # 列出所有目标
 ```
+
+**发布与部署**：tag `v*` 触发 `.github/workflows/release.yml`：`goreleaser check` → `make ci` → GoReleaser 构建 → `verify-build.sh` 校验 → artifact 上传。`.goreleaser.yaml` 里 `release.disable: true`，**不会创建 GitHub Release**，只产出 linux/amd64、linux/arm64 两个 `tar.gz`（含二进制 + 中英 README + 样例配置）和 `checksums.txt`。
+
+部署用 `make deploy`（底层 `scripts/deploy.py`，需本机 python3 + paramiko）：
+
+```bash
+make deploy HOST=root@192.168.1.110
+make deploy HOSTS_FILE=scripts/hosts.txt     # 见 scripts/hosts.txt.example
+make deploy HOST=root@192.168.1.110 CONFIG=configs/ismad.yaml ALLOW_PUSH_FAILURE=1
+```
+
+它是幂等的：上传前算 sha256、目标机二次校验、用**新二进制**预检配置、备份后原子替换、等一轮 cycle 断言 `failed: 0`、写 `/etc/ismad/deployed.version`；版本+校验和都相同则跳过。异常自动回滚（`-o nms -g nms` 保留配置属主）。`ALLOW_PUSH_FAILURE=1` 用于 NMS 暂时不可达、只验证采集本身的场景。
 
 各门禁说明：
 

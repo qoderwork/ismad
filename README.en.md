@@ -38,8 +38,23 @@ make vuln           # govulncheck call-chain vulnerability scan
 make licenses       # dependency license compliance (blocks GPL/AGPL) + inventory
 make sbom           # CycloneDX SBOM (delivery artifact)
 make cover          # coverage report + HTML entry point
+make package        # GoReleaser snapshot: dist/*.tar.gz + checksums.txt (no publish)
+make release        # GoReleaser release artifacts (public upload disabled in .goreleaser.yaml)
+make deploy HOST=root@192.168.1.110 [CONFIG=...] [CHECKSUM=dist/checksums.txt]
 make help           # list all targets
 ```
+
+**Release and deploy**: a `v*` tag triggers `.github/workflows/release.yml`: `goreleaser check` → `make ci` → GoReleaser build → `verify-build.sh` → artifact upload. With `release.disable: true` in `.goreleaser.yaml`, **no GitHub Release is created** — the run produces only linux/amd64 and linux/arm64 `tar.gz` archives (binary + both READMEs + sample config) plus `checksums.txt`.
+
+Deploy with `make deploy` (backed by `scripts/deploy.py`, needs python3 + paramiko locally):
+
+```bash
+make deploy HOST=root@192.168.1.110
+make deploy HOSTS_FILE=scripts/hosts.txt     # see scripts/hosts.txt.example
+make deploy HOST=root@192.168.1.110 CONFIG=configs/ismad.yaml ALLOW_PUSH_FAILURE=1
+```
+
+It is idempotent: computes sha256 before upload, re-verifies on the host, pre-flights the config with the **staged** binary, atomically replaces after backup, waits for a cycle asserting `failed: 0`, and writes `/etc/ismad/deployed.version`. Identical version + checksum means skip. Failures roll back automatically (`-o nms -g nms` preserves config ownership). `ALLOW_PUSH_FAILURE=1` is for a temporarily unreachable NMS when only collection needs verifying.
 
 Gate details:
 

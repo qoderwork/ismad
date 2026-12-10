@@ -32,3 +32,11 @@ scripts/verify*.py
 # Local CI failure dumps
 /error.txt
 /err1.txt
+
+# Deployment host list (local, do not commit)
+/scripts/hosts.txt
+
+# GoReleaser output
+/dist/
+__pycache__/
+*.pyc

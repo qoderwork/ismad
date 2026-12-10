@@ -26,7 +26,7 @@ LDFLAGS := -s -w \
 	-X main.commit=$(COMMIT) \
 	-X main.buildDate=$(BUILD_DATE)
 
-.PHONY: all ci fmt vet lint docs deps vuln licenses sbom test test-race cover cover-check bench build linux linux-arm64 verify-build verify-linux clean help
+.PHONY: all ci fmt vet lint docs deps vuln licenses sbom test test-race cover cover-check bench build linux linux-arm64 package release deploy verify-build verify-linux clean help
 
 all: ci
 
@@ -129,6 +129,27 @@ linux:
 linux-arm64:
 	@mkdir -p $(BUILD_DIR)
 	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(BUILD_DIR)/$(BIN)-linux-arm64 ./cmd/ismad
+
+## package: GoReleaser snapshot — full artifact set + checksums, no publish
+package:
+	goreleaser release --snapshot --clean
+
+## release: tagged release artifacts (`.goreleaser.yaml` disables public upload)
+release:
+	goreleaser release --clean
+
+## deploy: HOST=root@192.168.1.110  or  HOSTS_FILE=scripts/hosts.txt
+##   optional: CONFIG=configs/ismad.yaml CHECKSUM=dist/checksums.txt
+##   Idempotent rollout with checksum verification, config pre-flight, cycle
+##   check and provenance record. See `python3 scripts/deploy.py --help`.
+deploy:
+	@test -n "$(HOST)$(HOSTS_FILE)" || { echo "usage: make deploy HOST=root@host | HOSTS_FILE=file"; exit 1; }
+	python3 scripts/deploy.py \
+		$(if $(HOST),--host "$(HOST)",) \
+		$(if $(HOSTS_FILE),--hosts-file "$(HOSTS_FILE)",) \
+		$(if $(CONFIG),--config "$(CONFIG)",) \
+		$(if $(CHECKSUM),--checksum "$(CHECKSUM)",) \
+		$(if $(ALLOW_PUSH_FAILURE),--allow-push-failure,)
 
 clean:
 	rm -rf $(BUILD_DIR) $(COVER_FILE)
