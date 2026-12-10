@@ -101,3 +101,47 @@ func TestJSONFormat(t *testing.T) {
 		t.Fatalf("json format not applied: %q", data)
 	}
 }
+
+// With console off the records must still reach the file — the point is to
+// drop the duplicate copy that lands in /var/log/messages, not to lose logs.
+func TestConsoleDisabledStillWritesFile(t *testing.T) {
+	dir := t.TempDir()
+	cfg := cfgWithFile(filepath.Join(dir, "ismad.log"), "info")
+	cfg.Log.Console = false
+
+	l, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.L().Info("file only")
+	l.Sync()
+	_ = l.Close()
+
+	data, err := os.ReadFile(cfg.Log.File.Path)
+	if err != nil {
+		t.Fatalf("log file missing: %v", err)
+	}
+	if !strings.Contains(string(data), "file only") {
+		t.Fatalf("record not written to file:/n%s", data)
+	}
+}
+
+// console off with no file would discard every record; that is a config error
+// and must surface at startup instead of turning the daemon mute.
+func TestNoSinkIsRejected(t *testing.T) {
+	cfg := config.Default()
+	cfg.Log.Console = false
+	cfg.Log.File.Path = ""
+
+	if _, err := New(cfg); err == nil {
+		t.Fatal("expected an error when no log sink is configured")
+	}
+}
+
+// An existing config that predates the console field must keep writing to the
+// journal, so the default has to be true.
+func TestConsoleDefaultsToTrue(t *testing.T) {
+	if !config.Default().Log.Console {
+		t.Fatal("log.console must default to true for backwards compatibility")
+	}
+}

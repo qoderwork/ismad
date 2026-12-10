@@ -109,6 +109,11 @@ collect:
 log:
   level: info              # debug | info | warn | error
   format: console          # console | json
+  # Mirror records to stderr, which systemd captures into the journal and
+  # rsyslog copies into /var/log/messages. Off by default here because the
+  # file sink below already holds the same records with rotation; turn it on
+  # if you prefer `journalctl -u ismad` over reading the file.
+  console: false
   file:
     path: /var/log/ismad/ismad.log
     max_size_mb: 30

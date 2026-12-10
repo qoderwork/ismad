@@ -14,7 +14,7 @@ Go 重写版 InfoScale 状态采集上报程序，替代 `report_infoscale_statu
 | sudoers | 程序**不写**；`ismad sudoers --user <u>` 只打印片段，运维自行审核安装 |
 | 配置热重载 | fsnotify + SIGHUP 双通道，`atomic.Pointer` 不可变快照，校验失败保留旧配置 |
 | 历史保留 | `push.spool.enabled` 默认 false（只推最新）；开启后按天 JSONL，支持 retention/max_bytes/replay_rate。**推送恢复时会自动补发**最新状态，无需重启 |
-| 日志 | zap + lumberjack，`internal/logx` 包一层；级别与轮转参数热重载 |
+| 日志 | zap + lumberjack，`internal/logx` 包一层；级别与轮转参数热重载。`log.console` 控制是否同时写 stderr（进 journald → `/var/log/messages`），默认 true，设为 false 只留文件 |
 | 推送重试 | 指数退避 + **对称**抖动 `base*(1±jitter)`，clamp 到 [0, max]，避免上限惊群 |
 | 并发 | 固定 worker pool；每个 collector 独立 recover，单路 panic 不影响全局 |
 | 崩溃兜底 | 单实例 flock、命令超时杀进程组、ticker 串行 cycle 防重叠、SIGTERM 优雅退出、可选 systemd watchdog |
@@ -187,7 +187,7 @@ cycle completed {"collected":19,"sent":19,"failed":0,"elapsed":0.69}
 
 热重载覆盖范围（均已实测）：
 - `general.interval` —— 下一 tick 自动 `ticker.Reset()`
-- `log.level` / `log.file.*` —— 日志级别与轮转参数即时生效
+- `log.level` / `log.console` / `log.file.*` —— 日志级别、是否镜像到 stderr、轮转参数即时生效
 - `nms.url` / `push.retry.*` —— Pusher 每次发送都读取当前快照，无需重建
 - `push.spool.*` —— spool 参数即时更新；运行期从 false 改为 true 会自动建目录
 

@@ -134,9 +134,16 @@ type VVRCheck struct {
 }
 
 type Log struct {
-	Level  string  `yaml:"level"`
-	Format string  `yaml:"format"` // console | json
-	File   LogFile `yaml:"file"`
+	Level  string `yaml:"level"`
+	Format string `yaml:"format"` // console | json
+	// Console mirrors every record to stderr, which systemd captures into the
+	// journal and rsyslog then copies into /var/log/messages. The file sink
+	// already holds the same records with rotation, so a deployment that reads
+	// the file can turn this off to keep /var/log/messages free of daemon noise.
+	// Defaults to true so an existing config that predates the field keeps
+	// writing to the journal.
+	Console bool    `yaml:"console"`
+	File    LogFile `yaml:"file"`
 }
 
 type LogFile struct {
@@ -237,8 +244,9 @@ func Default() *Config {
 			HAsections: []string{"N"},
 		},
 		Log: Log{
-			Level:  "info",
-			Format: "console",
+			Level:   "info",
+			Format:  "console",
+			Console: true,
 			File: LogFile{
 				Path:       "/var/log/ismad/ismad.log",
 				MaxSizeMB:  10,

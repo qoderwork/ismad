@@ -70,8 +70,13 @@ func (l *Logger) apply(cfg *config.Config, initial bool) error {
 		enc = zapcore.NewConsoleEncoder(encCfg)
 	}
 
-	cores := []zapcore.Core{
-		zapcore.NewCore(enc, zapcore.AddSync(os.Stderr), l.level),
+	// stderr is what systemd captures into the journal, and rsyslog copies that
+	// into /var/log/messages. When the file sink is enabled and the operator
+	// reads the file instead, the stderr copy is pure duplication in a shared
+	// log — so it is made optional rather than unconditional.
+	var cores []zapcore.Core
+	if cfg.Log.Console {
+		cores = append(cores, zapcore.NewCore(enc, zapcore.AddSync(os.Stderr), l.level))
 	}
 
 	// Reconfigure the existing lumberjack in place so open file handles and
@@ -106,6 +111,13 @@ func (l *Logger) apply(cfg *config.Config, initial bool) error {
 		l.toFile = true
 	} else {
 		l.toFile = false
+	}
+
+	// Refuse to build a logger that discards everything: console off with no
+	// file is almost certainly a mistake, and failing loudly at startup beats a
+	// daemon that silently logs nothing.
+	if len(cores) == 0 {
+		return fmt.Errorf("no log sink: log.console is false and log.file.path is empty")
 	}
 
 	core := zapcore.NewTee(cores...)
