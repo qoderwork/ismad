@@ -7,10 +7,12 @@
 # scan with a loud warning instead of failing the daily loop; CI uses the newest
 # 1.27.x so the scan really runs there.
 #
-# Minimum toolchain: 1.27.4 (GO-2026-6859 fix level).
+# Minimum toolchain: 1.27.5. Raised from 1.27.4 when the 2026-12-08 stdlib
+# advisory landed (GO-2026-7038 json + GO-2026-7049/7051/7052 net/http); on
+# 1.27.4 govulncheck reports 4 findings that no code change can fix.
 set -euo pipefail
 
-MIN_GO="1.27.4"
+MIN_GO="1.27.5"
 GOVULNCHECK_VERSION="v1.10.0"
 
 current=$(go env GOVERSION 2>/dev/null | sed 's/^go//')

@@ -21,7 +21,7 @@ COVER_MIN ?= 45
 
 GOLANGCI_VERSION := v2.15.0
 GOVULNCHECK_VERSION := v1.10.0
-GO_LINUX_VERSION := 1.27.4
+GO_LINUX_VERSION := 1.27.5
 
 # Build provenance injected via -ldflags. Falls back to dev/none/unknown
 # outside a git checkout so `go build` alone still works.
@@ -71,7 +71,7 @@ deps:
 		exit 1; \
 	fi
 
-## vuln: call-chain-aware vulnerability scan (skips below Go 1.27.4)
+## vuln: call-chain-aware vulnerability scan (skips below Go 1.27.5)
 vuln:
 	@bash scripts/vuln-check.sh
 

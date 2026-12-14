@@ -17,9 +17,10 @@ concurrency:
 env:
   GOLANGCI_VERSION: v2.15.0
   GOVULNCHECK_VERSION: v1.10.0
-  # Several standard-library CVEs are fixed only at 1.27.4. Pin the patch
+  # Standard-library CVEs in Go 1.27.0-1.27.4 (GO-2026-7038 json decode DoS,
+  # GO-2026-7049/7051/7052 net/http) are fixed only at 1.27.5. Pin the patch
   # level explicitly instead of relying on go.mod's minimum.
-  GO_VERSION: "1.27.4"
+  GO_VERSION: "1.27.5"
 
 # ubuntu-24.04 is pinned (not -latest) so an image rollout cannot silently
 # change the toolchain underneath the gate.

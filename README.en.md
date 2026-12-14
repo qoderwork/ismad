@@ -65,7 +65,7 @@ Gate details:
 | `lint` | golangci-lint **v2.15.0** (v2.12.x panics on Go 1.27 buildir) with depguard enforcing package layering |
 | `docs` | zh/en README structure parity (heading levels, code blocks, tables) plus relative-link validity |
 | `deps` | `go mod tidy` must be idempotent (running it changes nothing) |
-| `vuln` | govulncheck v1.10.0; **requires Go ≥ 1.27.4** — below that the scan is skipped with a warning (the CVEs are in the standard library, not fixable in code) |
+| `vuln` | govulncheck v1.10.0; **requires Go ≥ 1.27.5** — below that the scan is skipped with a warning (the CVEs are in the standard library, not fixable in code) |
 | `licenses` | go-licenses validates every dependency and blocks GPL/AGPL/SSPL-style copyleft; emits a CSV inventory |
 | `test-race` | `go test -race`; Windows dev boxes need `CGO_CFLAGS="-O2 -g" CGO_LDFLAGS="-lsynchronization"` (baked into the Makefile) |
 | `cover-check` | Total coverage must stay at or above **45%** (`scripts/coverage-gate.sh`, currently 51.4%) |
@@ -75,18 +75,19 @@ CI lives in `.github/workflows/ci.yml` with ten jobs: **fmt / vet** (each its ow
 
 ### Toolchain requirement
 
-**Go 1.27.4 or newer.** Below that the standard library (net/http, crypto/tls,
-crypto/x509, net/textproto) carries known CVEs and govulncheck reports 10
-findings — these can only be cleared by upgrading the toolchain, not by
-changing code.
+**Go 1.27.5 or newer.** The 2026-12-08 Go security advisory left four CVEs in
+the 1.27.4 and earlier standard library — a `encoding/json` decode DoS
+(GO-2026-7038) and three in `net/http` (GO-2026-7049/7051/7052). govulncheck
+reports all four, and they can only be cleared by upgrading the toolchain, not
+by changing code.
 
-The requirement is encoded as `go 1.27.4` in go.mod (not `go 1.27`): the former
+The requirement is encoded as `go 1.27.5` in go.mod (not `go 1.27`): the former
 makes an older toolchain refuse to build, while the latter would still admit
-1.27.0–1.27.3, which carry the unfixed CVEs. CI pins `GO_VERSION: 1.27.4`.
+1.27.0–1.27.4, which carry the unfixed CVEs. CI pins `GO_VERSION: 1.27.5`.
 
 **Problems that never reproduce on Windows** (signal implementation, goroutine
 teardown timing and file-handle semantics all differ from Linux):
-`make verify-linux` runs the full suite inside a `golang:1.27.4` container.
+`make verify-linux` runs the full suite inside a `golang:1.27.5` container.
 The container runs as **uid 1000, not root**, so it also catches tests that
 write to system paths like `/var/log` or `/var/lib` — on Windows those become
 `C://var//log` (creatable by an administrator) and as root they succeed, so the

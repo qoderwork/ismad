@@ -63,7 +63,7 @@ make deploy HOST=root@192.168.1.110 CONFIG=configs/ismad.yaml ALLOW_PUSH_FAILURE
 | `lint` | golangci-lint **v2.15.0**（v2.12.x 在 Go 1.27 上 buildir panic），启用 depguard 守住包分层 |
 | `docs` | 中英 README 结构对齐（标题层级、代码块、表格数）+ 相对链接有效性 |
 | `deps` | `go mod tidy` 必须是幂等的（跑一遍不改变 go.mod/go.sum） |
-| `vuln` | govulncheck v1.10.0；**要求 Go ≥ 1.27.4**，低于该版本会跳过并告警（漏洞在标准库里，改代码解决不了） |
+| `vuln` | govulncheck v1.10.0；**要求 Go ≥ 1.27.5**，低于该版本会跳过并告警（漏洞在标准库里，改代码解决不了） |
 | `licenses` | go-licenses 检查所有依赖，拦截 GPL/AGPL/SSPL 等传染性协议，输出 CSV 清单 |
 | `test-race` | `go test -race`；Windows 开发机需 `CGO_CFLAGS="-O2 -g" CGO_LDFLAGS="-lsynchronization"`（Makefile 已内置） |
 | `cover-check` | 总覆盖率不得低于 **45%**（`scripts/coverage-gate.sh`，当前 51.4%） |
@@ -73,11 +73,11 @@ CI 见 `.github/workflows/ci.yml`，共十个 job：**fmt / vet**（独立成 jo
 
 ### 工具链要求
 
-**Go 1.27.4 或更高**。低于此版本时标准库（net/http、crypto/tls、crypto/x509、net/textproto）存在已知 CVE，govulncheck 会报 10 项——这些只能靠升级工具链消除，不是改代码能解决的。
+**Go 1.27.5 或更高**。2026-12-08 的 Go 安全公告在 1.27.4 及更早版本的标准库里留下了 4 项 CVE——`encoding/json` 的解码 DoS（GO-2026-7038）与 `net/http` 的三项（GO-2026-7049/7051/7052），govulncheck 会全部报出来，而且只能靠升级工具链消除，不是改代码能解决的。
 
-这个约束写进了 `go.mod` 的 `go 1.27.4`（不是 `go 1.27`）：前者会让旧工具链直接拒绝构建，后者会放过 1.27.0~1.27.3 这些仍带漏洞的版本。CI 固定 `GO_VERSION: 1.27.4`。
+这个约束写进了 `go.mod` 的 `go 1.27.5`（不是 `go 1.27`）：前者会让旧工具链直接拒绝构建，后者会放过 1.27.0~1.27.4 这些仍带漏洞的版本。CI 固定 `GO_VERSION: 1.27.5`。
 
-**Windows 开发机上无法复现的问题**（信号实现、goroutine 退出时序、文件句柄语义都与 Linux 不同）：`make verify-linux` 会在 `golang:1.27.4` 容器里跑完整测试套件。容器**以 uid 1000 非 root 运行**，因此也能发现「测试写了 `/var/log`、`/var/lib` 之类系统路径」的权限问题——这类问题在 Windows 上会变成 `C://var//log`（管理员可建），在 root 容器里也能通过，只在 CI 的普通用户下才暴露。需要本机有 docker。
+**Windows 开发机上无法复现的问题**（信号实现、goroutine 退出时序、文件句柄语义都与 Linux 不同）：`make verify-linux` 会在 `golang:1.27.5` 容器里跑完整测试套件。容器**以 uid 1000 非 root 运行**，因此也能发现「测试写了 `/var/log`、`/var/lib` 之类系统路径」的权限问题——这类问题在 Windows 上会变成 `C://var//log`（管理员可建），在 root 容器里也能通过，只在 CI 的普通用户下才暴露。需要本机有 docker。
 
 测试体系包含：单元测试、`-race` 数据竞争检测、**goleak goroutine 泄漏检测**（daemon/config/push/collector 四个包用 `TestMain` 兜底）、**模糊测试**（`FuzzVVRJudge` / `FuzzCollectorsPipe`，针对 Veritas 文本输出解析）、**端到端契约测试**（假 NMS + 真 Pusher，断言 payload 字段与兼容契约逐字一致）和**生命周期测试**（启动即首轮、SIGTERM 优雅退出、锁释放、panic 隔离）。
 
