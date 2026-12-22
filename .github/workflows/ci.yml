@@ -2,7 +2,12 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    # Develop is a first-class branch: run the same gate on every push there
+    # so regressions surface before a PR, not only after merge to main.
+    # concurrency.group is keyed by github.ref, so main and develop runs
+    # never cancel each other. On push, lint does a full scan (no PR base to
+    # diff against); on PR it keeps the incremental --new-from-rev check.
+    branches: [main, develop]
   pull_request:
 
 # Least privilege: every job here only reads the repo. Fork code never gets
