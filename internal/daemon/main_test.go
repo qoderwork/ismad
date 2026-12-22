@@ -16,11 +16,6 @@ func leakOptions() []goleak.Option {
 		// fsnotify keeps a background reader; it exits with the watcher but the
 		// ordering is not guaranteed at test end.
 		goleak.IgnoreTopFunction("github.com/fsnotify/fsnotify.(*inotify).readEvents"),
-		// lumberjack's mill goroutine blocks on a channel and only notices
-		// Close() on the next write event, so it can outlive the test. It is
-		// bounded per writer (logx closes the old writer before replacing it on
-		// a path change), not a per-cycle leak.
-		goleak.IgnoreAnyFunction("gopkg.in/natefinch/lumberjack%2ev2.(*Logger).millRun"),
 		// signal.NotifyContext (used by Run) installs a process-wide handler
 		// goroutine that lives until exit. It only appears on Unix: Windows
 		// uses a different signal implementation, which is why this was green

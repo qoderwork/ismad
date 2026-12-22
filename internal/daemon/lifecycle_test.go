@@ -18,8 +18,9 @@ import (
 // which run before t.Cleanup, so no instance is still writing when the
 // directory disappears.
 //
-// t.TempDir is deliberately not used: lumberjack's file handle on Windows can
-// outlive Close, and a failed RemoveAll would fail an otherwise passing test.
+// t.TempDir is deliberately not used: on Windows a log writer's file handle
+// can outlive Close, and a failed RemoveAll would fail an otherwise passing
+// test.
 func testDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "ismad-test-*")

@@ -16,7 +16,7 @@ NMS on a fixed interval.
 | sudoers | Program **never writes** it; `ismad sudoers --user <u>` only prints a snippet for review |
 | Hot reload | fsnotify + SIGHUP, `atomic.Pointer` immutable snapshot, invalid config keeps the old snapshot |
 | History | `push.spool.enabled` defaults to false (latest only); when on, daily JSONL with retention/max_bytes/replay_rate. **Queued state is replayed as soon as the NMS is reachable again**, no restart needed |
-| Logging | zap + lumberjack behind `internal/logx`; level and rotation reload live. `log.console` mirrors records to stderr (journald → `/var/log/messages`), defaults to true — set false to keep the file sink only |
+| Logging | zap + go-infra/logrotate behind `internal/logx`; level and rotation reload live. Rotated archives are named `ismad-YYYYMMDD-HHMMSS.log` (e.g. `ismad-20261222-095455.log`, plus `.gz` when compressed). `log.console` mirrors records to stderr (journald → `/var/log/messages`), defaults to true — set false to keep the file sink only |
 | Retry | Exponential backoff with **symmetric** jitter `base*(1±jitter)`, clamped to [0, max] |
 | Concurrency | Fixed worker pool; each collector recovers independently, one panic cannot sink the rest |
 | Crash safety | Single-instance flock, timeout kills the process group, serial ticker prevents overlap, graceful SIGTERM, optional systemd watchdog |

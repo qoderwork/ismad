@@ -9,11 +9,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
+	"time"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"gopkg.in/natefinch/lumberjack.v2"
+
+	"github.com/qoderwork/go-infra/logrotate"
 
 	"ismad/internal/config"
 )
@@ -22,8 +25,42 @@ import (
 type Logger struct {
 	current atomic.Pointer[zap.Logger]
 	level   zap.AtomicLevel
-	file    *lumberjack.Logger
+	file    *logrotate.Logger
+	fileCfg fileSettings
 	toFile  bool
+}
+
+// fileSettings is the rotation configuration a Logrotate writer was built
+// from. logrotate.Config is immutable after New, so a reload that changes any
+// of these fields replaces the writer instead of mutating it.
+type fileSettings struct {
+	path       string
+	maxSizeMB  int
+	maxBackups int
+	maxAgeDays int
+	compress   bool
+}
+
+// backupTemplate derives the archive name template from the current log path:
+// /var/log/ismad/ismad.log -> /var/log/ismad/ismad-%Y%m%d-%H%M%S.log
+// (ismad-20261222-095455.log on disk).
+func backupTemplate(path string) string {
+	dir := filepath.Dir(path)
+	base := filepath.Base(path)
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	return filepath.Join(dir, stem+"-%Y%m%d-%H%M%S"+ext)
+}
+
+func newFileWriter(s fileSettings) (*logrotate.Logger, error) {
+	return logrotate.New(logrotate.Config{
+		Path:       s.path,
+		Backup:     backupTemplate(s.path),
+		MaxBytes:   int64(s.maxSizeMB) << 20,
+		MaxBackups: s.maxBackups,
+		MaxAge:     time.Duration(s.maxAgeDays) * 24 * time.Hour,
+		Compress:   s.compress,
+	})
 }
 
 // New builds a logger from cfg. It creates the log directory if needed.
@@ -79,33 +116,30 @@ func (l *Logger) apply(cfg *config.Config, initial bool) error {
 		cores = append(cores, zapcore.NewCore(enc, zapcore.AddSync(os.Stderr), l.level))
 	}
 
-	// Reconfigure the existing lumberjack in place so open file handles and
-	// rotation state survive reloads.
+	// Rebuild the file writer when its settings change: logrotate.Config is
+	// immutable after New, so unlike the old lumberjack logger the rotation
+	// parameters cannot be mutated in place. A reload that leaves every
+	// field alone reuses the existing writer (and its open file handle).
+	var retired *logrotate.Logger
 	if cfg.Log.File.Path != "" {
-		if l.file == nil || l.file.Filename != cfg.Log.File.Path {
-			// The path changed: release the previous writer before replacing
-			// it, otherwise its file handle and mill goroutine leak on every
-			// path change. (lumberjack's mill goroutine may linger until the
-			// next write; it is bounded per-writer, not per-cycle.)
-			if l.file != nil {
-				_ = l.file.Close()
-			}
-			if err := os.MkdirAll(filepath.Dir(cfg.Log.File.Path), 0o750); err != nil {
+		want := fileSettings{
+			path:       cfg.Log.File.Path,
+			maxSizeMB:  cfg.Log.File.MaxSizeMB,
+			maxBackups: cfg.Log.File.MaxBackups,
+			maxAgeDays: cfg.Log.File.MaxAgeDays,
+			compress:   cfg.Log.File.Compress,
+		}
+		if l.file == nil || l.fileCfg != want {
+			if err := os.MkdirAll(filepath.Dir(want.path), 0o750); err != nil {
 				return fmt.Errorf("create log dir: %w", err)
 			}
-			l.file = &lumberjack.Logger{
-				Filename:   cfg.Log.File.Path,
-				MaxSize:    cfg.Log.File.MaxSizeMB,
-				MaxAge:     cfg.Log.File.MaxAgeDays,
-				MaxBackups: cfg.Log.File.MaxBackups,
-				Compress:   cfg.Log.File.Compress,
-				LocalTime:  true,
+			next, err := newFileWriter(want)
+			if err != nil {
+				return fmt.Errorf("create log writer: %w", err)
 			}
-		} else {
-			l.file.MaxSize = cfg.Log.File.MaxSizeMB
-			l.file.MaxAge = cfg.Log.File.MaxAgeDays
-			l.file.MaxBackups = cfg.Log.File.MaxBackups
-			l.file.Compress = cfg.Log.File.Compress
+			retired = l.file
+			l.file = next
+			l.fileCfg = want
 		}
 		cores = append(cores, zapcore.NewCore(enc, zapcore.AddSync(l.file), l.level))
 		l.toFile = true
@@ -127,6 +161,14 @@ func (l *Logger) apply(cfg *config.Config, initial bool) error {
 	}
 	next := zap.New(core, opts...)
 	l.current.Store(next)
+	// Close the retired writer only after the new logger is published. A
+	// rejected reload (returned above) never reaches this point and keeps
+	// logging to the old file; an operation that captured the old logger
+	// before the swap can still hit ErrClosed, which matches the previous
+	// path-change behaviour.
+	if retired != nil {
+		_ = retired.Close()
+	}
 	return nil
 }
 

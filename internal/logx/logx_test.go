@@ -145,3 +145,55 @@ func TestConsoleDefaultsToTrue(t *testing.T) {
 		t.Fatal("log.console must default to true for backwards compatibility")
 	}
 }
+
+func TestBackupTemplate(t *testing.T) {
+	tests := []struct {
+		path string
+		want string
+	}{
+		{filepath.Join("/var/log/ismad", "ismad.log"), filepath.Join("/var/log/ismad", "ismad-%Y%m%d-%H%M%S.log")},
+		{filepath.Join("/tmp", "app.log"), filepath.Join("/tmp", "app-%Y%m%d-%H%M%S.log")},
+		{filepath.Join("/var/log/ismad", "ismad"), filepath.Join("/var/log/ismad", "ismad-%Y%m%d-%H%M%S")},
+	}
+	for _, tc := range tests {
+		if got := backupTemplate(tc.path); got != tc.want {
+			t.Errorf("backupTemplate(%q) = %q, want %q", tc.path, got, tc.want)
+		}
+	}
+}
+
+// A reload that changes a rotation setting must rebuild the logrotate writer
+// (its Config is immutable after New) while keeping the same file and not
+// losing the records written before the reload.
+func TestReloadRebuildsWriterAndKeepsLogging(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ismad.log")
+
+	l, err := New(cfgWithFile(path, "info"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	l.L().Info("before reload")
+	l.Sync()
+
+	cfg := cfgWithFile(path, "info")
+	cfg.Log.File.MaxSizeMB = 20
+	cfg.Log.File.MaxBackups = 7
+	cfg.Log.File.MaxAgeDays = 60
+	cfg.Log.File.Compress = true
+	if err := l.Reload(cfg); err != nil {
+		t.Fatal(err)
+	}
+	l.L().Info("after reload")
+	l.Sync()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read log after reload: %v", err)
+	}
+	s := string(data)
+	if !strings.Contains(s, "before reload") || !strings.Contains(s, "after reload") {
+		t.Fatalf("log lost records across a rotation-setting reload: %q", s)
+	}
+}
