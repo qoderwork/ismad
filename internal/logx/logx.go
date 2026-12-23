@@ -27,7 +27,6 @@ type Logger struct {
 	level   zap.AtomicLevel
 	file    *logrotate.Logger
 	fileCfg fileSettings
-	toFile  bool
 }
 
 // fileSettings is the rotation configuration a Logrotate writer was built
@@ -85,7 +84,9 @@ func (l *Logger) apply(cfg *config.Config, initial bool) error {
 	if err != nil {
 		return err
 	}
-	l.level.SetLevel(level)
+	// l.level is shared by the currently published zap.Logger's cores, so
+	// SetLevel must wait until every fallible step below has succeeded. A
+	// rejected reload must not change the level of a live logger.
 
 	encCfg := zapcore.EncoderConfig{
 		TimeKey:        "ts",
@@ -117,12 +118,14 @@ func (l *Logger) apply(cfg *config.Config, initial bool) error {
 	}
 
 	// Rebuild the file writer when its settings change: logrotate.Config is
-	// immutable after New, so unlike the old lumberjack logger the rotation
-	// parameters cannot be mutated in place. A reload that leaves every
-	// field alone reuses the existing writer (and its open file handle).
+	// immutable after New, so rotation parameters cannot be mutated in place.
+	// Construct the replacement and validate the sink before mutating l at all,
+	// so a rejected reload leaves the old logger, level and file handle intact.
 	var retired *logrotate.Logger
+	var active *logrotate.Logger
+	var want fileSettings
 	if cfg.Log.File.Path != "" {
-		want := fileSettings{
+		want = fileSettings{
 			path:       cfg.Log.File.Path,
 			maxSizeMB:  cfg.Log.File.MaxSizeMB,
 			maxBackups: cfg.Log.File.MaxBackups,
@@ -138,13 +141,15 @@ func (l *Logger) apply(cfg *config.Config, initial bool) error {
 				return fmt.Errorf("create log writer: %w", err)
 			}
 			retired = l.file
-			l.file = next
-			l.fileCfg = want
+			active = next
+		} else {
+			active = l.file
 		}
-		cores = append(cores, zapcore.NewCore(enc, zapcore.AddSync(l.file), l.level))
-		l.toFile = true
+		cores = append(cores, zapcore.NewCore(enc, zapcore.AddSync(active), l.level))
 	} else {
-		l.toFile = false
+		// File output disabled: release the previous writer instead of
+		// keeping its file handle (and compression worker) alive until exit.
+		retired = l.file
 	}
 
 	// Refuse to build a logger that discards everything: console off with no
@@ -160,12 +165,19 @@ func (l *Logger) apply(cfg *config.Config, initial bool) error {
 		opts = append(opts, zap.ErrorOutput(zapcore.AddSync(os.Stderr)))
 	}
 	next := zap.New(core, opts...)
+
+	// Commit point: nothing above can fail. Publish the new state together,
+	// then close the retired writer only after the new logger is visible. An
+	// operation that captured the old logger before the swap can still hit
+	// ErrClosed, which matches the previous path-change behaviour.
+	l.level.SetLevel(level)
+	l.file = active
+	if active != nil {
+		l.fileCfg = want
+	} else {
+		l.fileCfg = fileSettings{}
+	}
 	l.current.Store(next)
-	// Close the retired writer only after the new logger is published. A
-	// rejected reload (returned above) never reaches this point and keeps
-	// logging to the old file; an operation that captured the old logger
-	// before the swap can still hit ErrClosed, which matches the previous
-	// path-change behaviour.
 	if retired != nil {
 		_ = retired.Close()
 	}

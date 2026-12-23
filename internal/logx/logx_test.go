@@ -1,12 +1,16 @@
 package logx
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+
+	"github.com/qoderwork/go-infra/logrotate"
 
 	"ismad/internal/config"
 )
@@ -195,5 +199,104 @@ func TestReloadRebuildsWriterAndKeepsLogging(t *testing.T) {
 	s := string(data)
 	if !strings.Contains(s, "before reload") || !strings.Contains(s, "after reload") {
 		t.Fatalf("log lost records across a rotation-setting reload: %q", s)
+	}
+}
+
+// A rejected reload must not change the level of the already-published logger,
+// which shares l.level through its cores. Checked via both the atomic level
+// and Core().Enabled so a future refactor of the level plumbing is caught.
+func TestRejectedReloadKeepsLevel(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ismad.log")
+
+	l, err := New(cfgWithFile(path, "info"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+
+	// Both failure paths happen after parseLevel: no sink, and a bad log dir.
+	badSink := cfgWithFile(path, "debug")
+	badSink.Log.Console = false
+	badSink.Log.File.Path = ""
+	if err := l.Reload(badSink); err == nil {
+		t.Fatal("expected error for no log sink")
+	}
+
+	blocker := filepath.Join(dir, "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	badDir := cfgWithFile(filepath.Join(blocker, "ismad.log"), "debug")
+	if err := l.Reload(badDir); err == nil {
+		t.Fatal("expected error for invalid log dir")
+	}
+
+	if got := l.level.Level(); got != zapcore.InfoLevel {
+		t.Fatalf("level changed on rejected reload: got %v, want info", got)
+	}
+	if l.L().Core().Enabled(zapcore.DebugLevel) {
+		t.Fatal("published logger accepted debug after a rejected reload")
+	}
+	l.L().Info("still logging")
+	l.Sync()
+	data, _ := os.ReadFile(path)
+	if !strings.Contains(string(data), "still logging") {
+		t.Fatalf("old file sink stopped working after rejected reload: %q", data)
+	}
+}
+
+// Disabling the file sink (console=true, path="") must release the old writer
+// rather than leaking its file handle and compression worker. Re-enabling the
+// same path must create a fresh writer, not resurrect the retired one.
+func TestReloadDisablesFileSinkReleasesWriter(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ismad.log")
+
+	l, err := New(cfgWithFile(path, "info"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	l.L().Info("while file enabled")
+	l.Sync()
+
+	old := l.file
+	if old == nil {
+		t.Fatal("expected a file writer")
+	}
+
+	noFile := cfgWithFile(path, "info")
+	noFile.Log.Console = true
+	noFile.Log.File.Path = ""
+	if err := l.Reload(noFile); err != nil {
+		t.Fatal(err)
+	}
+	if l.file != nil {
+		t.Fatal("file writer was not cleared when file output was disabled")
+	}
+	if _, err := old.Write([]byte("after disable\n")); !errors.Is(err, logrotate.ErrClosed) {
+		t.Fatalf("retired writer still open: Write returned %v, want ErrClosed", err)
+	}
+
+	l.L().Info("console only")
+	l.Sync()
+	data, _ := os.ReadFile(path)
+	if strings.Contains(string(data), "console only") {
+		t.Fatal("disabled file sink still received records")
+	}
+
+	back := cfgWithFile(path, "info")
+	if err := l.Reload(back); err != nil {
+		t.Fatal(err)
+	}
+	if l.file == nil || l.file == old {
+		t.Fatal("re-enabling the file path did not create a fresh writer")
+	}
+	l.L().Info("back on file")
+	l.Sync()
+	data, _ = os.ReadFile(path)
+	if !strings.Contains(string(data), "back on file") {
+		t.Fatalf("re-enabled file sink did not receive records: %q", data)
 	}
 }
