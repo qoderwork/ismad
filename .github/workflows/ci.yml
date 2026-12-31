@@ -232,7 +232,7 @@ jobs:
           cache: true
 
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           version: ${{ env.GOLANGCI_VERSION }}
           # On a PR, only gate what the PR introduced, compared against the
